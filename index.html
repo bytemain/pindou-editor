@@ -48,6 +48,7 @@ body{
 #app{
   display:grid;
   grid-template-columns:250px 1fr 260px;
+  grid-template-rows:minmax(0,1fr);  /* 锁定行高：画布放大时不允许把整行撑高，否则三栏都失去滚动 */
   height:100vh;
   gap:0;
 }
@@ -156,6 +157,7 @@ input[type=file]{display:none}
   display:flex;
   flex-direction:column;
   min-width:0;
+  min-height:0;
   background:
     radial-gradient(1200px 600px at 50% -10%,rgba(255,122,26,.06),transparent 60%),
     var(--bg);
