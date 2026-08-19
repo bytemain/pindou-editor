@@ -119,6 +119,17 @@ body{
 .btn.grow{flex:1}
 .btn:disabled{opacity:.4;cursor:not-allowed;box-shadow:none;transform:none}
 
+select{
+  background:#14171d;
+  border:1px solid var(--border-hi);
+  color:var(--text);
+  border-radius:5px;
+  padding:4px 6px;
+  font-size:12px;
+  outline:none;
+  cursor:pointer;
+}
+select:focus{border-color:var(--accent)}
 input[type=number],input[type=text]{
   background:#14171d;
   border:1px solid var(--border-hi);
@@ -360,13 +371,9 @@ input[type=file]{display:none}
         <span id="opVal" style="width:32px">50%</span>
       </div>
       <div class="row">
-        <label>最大用色</label>
-        <input type="number" id="inMaxColors" min="2" max="32" value="16">
-        <span style="color:var(--text-dim);font-size:11px">(2~32)</span>
-      </div>
-      <div class="row">
         <button class="btn grow" id="btnConvert" style="border-color:var(--accent)">⚡ 一键转为拼豆图纸</button>
       </div>
+      <div class="row"><span style="color:var(--text-dim);font-size:11px">转图后在右侧查看识别色数并调整最大用色</span></div>
       <input type="file" id="fileImg" accept="image/*">
     </div>
 
@@ -426,6 +433,14 @@ input[type=file]{display:none}
       <div id="curColorWrap">
         <div id="curColor"></div>
         <div id="curColorInfo"><b>-</b><br><span style="color:var(--text-dim)">点击色板选色</span></div>
+      </div>
+    </div>
+    <div class="sec">
+      <h2>图片转图用色</h2>
+      <div class="row"><span id="detectInfo" style="color:var(--text-dim)">尚未转图</span></div>
+      <div class="row">
+        <label>最大用色</label>
+        <select id="selMaxColors"></select>
       </div>
     </div>
     <div class="sec">
@@ -565,6 +580,7 @@ const state = {
   zoom: 1,                        // 视图缩放（0.25 ~ 4，超大画布自动收紧上限）
   undoStack: [], redoStack: [],
   drawing: false,
+  conv: null,                     // 最近一次转图的无限制匹配缓存 {w,h,grid,freq}
 };
 
 /* ---------- DOM 快捷 ---------- */
@@ -1022,11 +1038,12 @@ function matchColor(r,g,b){
   return best;
 }
 
-/* 一键将参考图转为拼豆像素图纸 */
+/* 一键将参考图转为拼豆像素图纸：
+ * 1) 先做"无限制"匹配并缓存，自动识别实际用色数；
+ * 2) 再按右侧"最大用色"下拉的选择生成结果。
+ * 之后调整下拉会直接从缓存重新生成，无需重新转图。 */
 function convertImage(){
   if(!state.refImg){ uiToast("请先上传参考图片"); return; }
-  const maxColors = clamp($("inMaxColors").value,2,32);
-  $("inMaxColors").value = maxColors;
   const {w,h} = state;
   /* 按 contain 缩放到 w×h 像素的离屏画布，1 像素 = 1 格 */
   const off = document.createElement("canvas");
@@ -1040,9 +1057,9 @@ function convertImage(){
   oc.drawImage(img,(w-dw)/2,(h-dh)/2,dw,dh);
   const data = oc.getImageData(0,0,w,h).data;
 
-  pushHistory();
   const g = newGrid(w,h);
   const freq = new Map();          // 色板下标 -> 使用次数
+  let beads = 0;
   for(let i=0;i<w*h;i++){
     const a = data[i*4+3];
     if(a<48){ g[i]=EMPTY; continue; }          // 过透明 → 留空
@@ -1052,15 +1069,34 @@ function convertImage(){
     const gr= Math.round(data[i*4+1]*k + 255*(1-k));
     const b = Math.round(data[i*4+2]*k + 255*(1-k));
     const m = matchColor(r,gr,b);
-    g[i] = m;
+    g[i] = m; beads++;
     freq.set(m,(freq.get(m)||0)+1);
   }
-  /* 限制最大用色数：按使用量保留前 N 种，其余重映射到保留色中最近的 */
-  if(freq.size > maxColors){
-    const kept = [...freq.entries()].sort((a,b)=>b[1]-a[1]).slice(0,maxColors).map(e=>e[0]);
+  state.conv = {w, h, grid:g, freq};
+  $("detectInfo").innerHTML = `自动识别出 <b style="color:var(--accent-2)">${freq.size}</b> 种颜色 · ${beads} 颗`;
+  applyConvLimit();
+}
+$("btnConvert").onclick = convertImage;
+
+/* 按下拉选择的最大用色数，从缓存生成最终图纸 */
+function applyConvLimit(){
+  const conv = state.conv;
+  if(!conv) return;
+  if(conv.w!==state.w || conv.h!==state.h){
+    state.conv = null;
+    $("detectInfo").textContent = "画布尺寸已变化，请重新转图";
+    uiToast("画布尺寸已变化，请重新转图");
+    return;
+  }
+  const sel = $("selMaxColors").value;
+  const maxN = sel==="auto" ? Infinity : +sel;
+  const g = conv.grid.slice();
+  if(conv.freq.size > maxN){
+    /* 按使用量保留前 N 种，其余重映射到保留色中最近的 */
+    const kept = [...conv.freq.entries()].sort((a,b)=>b[1]-a[1]).slice(0,maxN).map(e=>e[0]);
     const keptSet = new Set(kept);
     const remap = new Map();
-    for(const idx of freq.keys()){
+    for(const idx of conv.freq.keys()){
       if(keptSet.has(idx)) continue;
       const [r,gr,b] = PAL_RGB[idx];
       let best=kept[0], bd=Infinity;
@@ -1073,10 +1109,15 @@ function convertImage(){
     }
     for(let i=0;i<g.length;i++) if(g[i]!==EMPTY && remap.has(g[i])) g[i] = remap.get(g[i]);
   }
+  pushHistory();
   state.grid = g;
   renderMain(); refreshStats();
+  uiToast(sel==="auto" ? `已按识别的 ${conv.freq.size} 种颜色生成` : `已限制为最多 ${maxN} 种颜色`);
 }
-$("btnConvert").onclick = convertImage;
+$("selMaxColors").addEventListener("change", ()=>{
+  if(!state.conv){ uiToast("请先上传图片并点击转图"); return; }
+  applyConvLimit();
+});
 
 /* ============================================================
  * 10. 用料统计 + 画布下方图例
@@ -1255,7 +1296,6 @@ function buildPalette(){
 $("btnApplySize").onclick = ()=> applySize($("inW").value, $("inH").value);
 $("inW").addEventListener("change", e=> e.target.value = clamp(e.target.value,4,104));
 $("inH").addEventListener("change", e=> e.target.value = clamp(e.target.value,4,104));
-$("inMaxColors").addEventListener("change", e=> e.target.value = clamp(e.target.value,2,32));
 document.querySelectorAll(".preset").forEach(b=> b.onclick = ()=> applySize(+b.dataset.s, +b.dataset.s));
 $("btnClear").onclick = clearCanvas;
 $("btnUndo").onclick = undo;
@@ -1274,6 +1314,10 @@ $("ckRuler").onchange = e=>{ state.showRuler = e.target.checked; layout(); };
 
 function init(){
   state.grid = newGrid(state.w,state.h);
+  /* 最大用色下拉：自动 + 2~32 */
+  const sel = $("selMaxColors");
+  sel.innerHTML = '<option value="auto">自动</option>' +
+    Array.from({length:31},(_,i)=>`<option value="${i+2}">${i+2}</option>`).join("");
   buildPalette();
   setColor(PALETTE.findIndex(p=>p[0]==="A10"));  // 默认选主题橙 A10
   setTool("pen");
