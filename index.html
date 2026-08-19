@@ -1335,10 +1335,10 @@ $("ckRuler").onchange = e=>{ state.showRuler = e.target.checked; layout(); };
 
 function init(){
   state.grid = newGrid(state.w,state.h);
-  /* 最大用色下拉：自动 + 2~32 */
+  /* 最大用色下拉：自动 + 2~221（全色板） */
   const sel = $("selMaxColors");
   sel.innerHTML = '<option value="auto">自动</option>' +
-    Array.from({length:31},(_,i)=>`<option value="${i+2}">${i+2}</option>`).join("");
+    Array.from({length:220},(_,i)=>`<option value="${i+2}">${i+2}</option>`).join("");
   buildPalette();
   setColor(PALETTE.findIndex(p=>p[0]==="A10"));  // 默认选主题橙 A10
   setTool("pen");
