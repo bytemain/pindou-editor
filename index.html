@@ -1,0 +1,1292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>拼豆图纸生成编辑器</title>
+<style>
+/* ============================================================
+   主题变量 —— 暗灰搭配橙色强调色的暗黑电竞风格
+   ============================================================ */
+:root{
+  --bg:        #131519;   /* 页面底色 */
+  --panel:     #1c1f26;   /* 面板底色 */
+  --panel-2:   #22262f;   /* 面板内块底色 */
+  --border:    #2c313c;   /* 边框 */
+  --border-hi: #3a4150;   /* 边框高亮 */
+  --text:      #d9dce3;   /* 主文字 */
+  --text-dim:  #8b919e;   /* 次要文字 */
+  --accent:    #ff7a1a;   /* 橙色强调色 */
+  --accent-2:  #ffa14d;   /* 橙色亮 */
+  --accent-dk: #b34e00;   /* 橙色暗 */
+  --danger:    #ff4d4d;
+  --radius:    8px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:var(--bg);
+  color:var(--text);
+  font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+  font-size:13px;
+  overflow:hidden;
+}
+
+/* ============================================================
+   滚动条优化
+   ============================================================ */
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:#171a20}
+::-webkit-scrollbar-thumb{background:#333a47;border-radius:5px;border:2px solid #171a20}
+::-webkit-scrollbar-thumb:hover{background:var(--accent-dk)}
+::-webkit-scrollbar-corner{background:#171a20}
+*{scrollbar-width:thin;scrollbar-color:#333a47 #171a20}
+
+/* ============================================================
+   三分栏总布局：左控制面板 / 中画布 / 右色板+统计
+   ============================================================ */
+#app{
+  display:grid;
+  grid-template-columns:250px 1fr 260px;
+  height:100vh;
+  gap:0;
+}
+.panel{
+  background:var(--panel);
+  overflow-y:auto;
+  overflow-x:hidden;
+  padding:12px;
+}
+#leftPanel {border-right:1px solid var(--border)}
+#rightPanel{border-left:1px solid var(--border)}
+
+/* 面板标题 */
+.panel h1{
+  font-size:15px;
+  color:var(--accent);
+  letter-spacing:1px;
+  margin-bottom:10px;
+  text-shadow:0 0 12px rgba(255,122,26,.35);
+}
+.sec{
+  background:var(--panel-2);
+  border:1px solid var(--border);
+  border-radius:var(--radius);
+  padding:10px;
+  margin-bottom:10px;
+}
+.sec>h2{
+  font-size:12px;
+  color:var(--accent-2);
+  margin-bottom:8px;
+  padding-bottom:6px;
+  border-bottom:1px solid var(--border);
+  letter-spacing:1px;
+}
+.row{display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
+.row:last-child{margin-bottom:0}
+.row label{color:var(--text-dim);white-space:nowrap}
+
+/* ============================================================
+   按钮：hover 发光效果
+   ============================================================ */
+.btn{
+  background:#2a2f3a;
+  color:var(--text);
+  border:1px solid var(--border-hi);
+  border-radius:6px;
+  padding:5px 10px;
+  cursor:pointer;
+  font-size:12px;
+  transition:all .15s ease;
+  user-select:none;
+}
+.btn:hover{
+  border-color:var(--accent);
+  color:var(--accent-2);
+  box-shadow:0 0 10px rgba(255,122,26,.35);
+  transform:translateY(-1px);
+}
+.btn:active{transform:translateY(0);box-shadow:0 0 4px rgba(255,122,26,.5)}
+.btn.on{
+  background:linear-gradient(180deg,#ff8b33,#e56700);
+  border-color:var(--accent);
+  color:#1a1206;
+  font-weight:bold;
+  box-shadow:0 0 12px rgba(255,122,26,.5);
+}
+.btn.sm{padding:4px 7px;font-size:11px}
+.btn.grow{flex:1}
+.btn:disabled{opacity:.4;cursor:not-allowed;box-shadow:none;transform:none}
+
+input[type=number],input[type=text]{
+  background:#14171d;
+  border:1px solid var(--border-hi);
+  color:var(--text);
+  border-radius:5px;
+  padding:4px 6px;
+  width:58px;
+  font-size:12px;
+  outline:none;
+}
+input[type=number]:focus{border-color:var(--accent)}
+input[type=range]{accent-color:var(--accent);flex:1;min-width:80px}
+input[type=file]{display:none}
+
+/* 开关复选 */
+.chk{display:flex;align-items:center;gap:5px;cursor:pointer;color:var(--text-dim)}
+.chk input{accent-color:var(--accent);cursor:pointer}
+.chk:hover{color:var(--text)}
+
+/* ============================================================
+   中间区：画布水平垂直双向居中（margin:auto 解决偏上问题）
+   ============================================================ */
+#centerPanel{
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  background:
+    radial-gradient(1200px 600px at 50% -10%,rgba(255,122,26,.06),transparent 60%),
+    var(--bg);
+}
+#topBar{
+  display:flex;align-items:center;gap:14px;
+  padding:8px 14px;
+  border-bottom:1px solid var(--border);
+  background:var(--panel);
+  font-size:12px;color:var(--text-dim);
+}
+#topBar .brand{color:var(--accent);font-weight:bold;font-size:14px;letter-spacing:2px;text-shadow:0 0 10px rgba(255,122,26,.4)}
+#viewport{
+  flex:1;
+  overflow:auto;
+  display:flex;           /* 配合子元素 margin:auto 实现双向永久居中 */
+  min-height:0;
+}
+#assembly{
+  margin:auto;            /* 内容小于视口 → 完全居中；大于视口 → 可完整滚动 */
+  display:grid;
+  grid-template-columns:auto auto;
+  grid-template-rows:auto auto;
+  padding:26px;
+}
+#corner{background:transparent}
+#stack{
+  position:relative;
+  border:1px solid var(--border-hi);
+  box-shadow:0 0 30px rgba(0,0,0,.55),0 0 18px rgba(255,122,26,.08);
+  background:
+    repeating-conic-gradient(#1a1d23 0 25%,#20242c 0 50%) 0 0/16px 16px; /* 透明格底纹 */
+}
+#stack canvas{position:absolute;left:0;top:0;image-rendering:pixelated}
+#refCanvas {z-index:1}
+#mainCanvas{z-index:2;cursor:crosshair}
+#hRuler,#vRuler,#corner{display:block}
+.ruler-hidden #hRuler,.ruler-hidden #vRuler,.ruler-hidden #corner{display:none}
+
+/* 画布下方图例 */
+#legendBar{
+  border-top:1px solid var(--border);
+  background:var(--panel);
+  padding:6px 12px;
+  min-height:34px;
+  max-height:74px;
+  overflow-y:auto;
+  display:flex;flex-wrap:wrap;gap:6px;align-items:center;
+}
+.legend-chip{
+  display:inline-flex;align-items:center;gap:4px;
+  background:var(--panel-2);
+  border:1px solid var(--border);
+  border-radius:20px;
+  padding:2px 8px 2px 3px;
+  font-size:11px;color:var(--text-dim);
+}
+.legend-chip i{width:14px;height:14px;border-radius:50%;display:inline-block;border:1px solid rgba(255,255,255,.25)}
+.legend-empty{color:var(--text-dim);font-size:11px}
+
+/* ============================================================
+   自定义确认框 / 提示条（原生 confirm/alert 在沙盒 iframe 中会被拦截）
+   ============================================================ */
+#modalMask{
+  position:fixed;inset:0;z-index:99;
+  background:rgba(0,0,0,.55);
+  display:none;align-items:center;justify-content:center;
+}
+#modalMask.show{display:flex}
+#modalBox{
+  background:var(--panel);
+  border:1px solid var(--accent);
+  border-radius:10px;
+  box-shadow:0 0 30px rgba(255,122,26,.25),0 10px 40px rgba(0,0,0,.6);
+  padding:18px 20px;
+  min-width:260px;max-width:80vw;
+}
+#modalMsg{margin-bottom:14px;line-height:1.6}
+#modalBtns{display:flex;gap:8px;justify-content:flex-end}
+#toastWrap{
+  position:fixed;left:50%;bottom:70px;transform:translateX(-50%);
+  z-index:98;display:flex;flex-direction:column;gap:6px;align-items:center;
+  pointer-events:none;
+}
+.toast{
+  background:#2a2f3a;
+  border:1px solid var(--accent);
+  color:var(--text);
+  border-radius:20px;
+  padding:7px 16px;
+  font-size:12px;
+  box-shadow:0 0 14px rgba(255,122,26,.3);
+  animation:toastIn .2s ease;
+}
+@keyframes toastIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+/* 状态栏 */
+#statusBar{
+  padding:4px 14px;border-top:1px solid var(--border);
+  background:var(--panel);color:var(--text-dim);font-size:11px;
+  display:flex;gap:16px;
+}
+
+/* ============================================================
+   右侧：色板 + 用料统计
+   ============================================================ */
+#curColorWrap{display:flex;align-items:center;gap:10px}
+#curColor{
+  width:34px;height:34px;border-radius:8px;
+  border:2px solid var(--accent);
+  box-shadow:0 0 10px rgba(255,122,26,.4);
+}
+#curColorInfo b{color:var(--accent-2)}
+.pal-group{margin-bottom:6px}
+.pal-group h3{font-size:10px;color:var(--text-dim);margin:4px 0 3px;letter-spacing:1px}
+.swatches{display:flex;flex-wrap:wrap;gap:4px}
+.sw{
+  width:21px;height:21px;border-radius:5px;
+  border:1px solid rgba(255,255,255,.15);
+  cursor:pointer;
+  transition:transform .1s;
+}
+.sw:hover{transform:scale(1.22);border-color:#fff;z-index:2}
+.sw.sel{outline:2px solid var(--accent);outline-offset:1px}
+#statList{display:flex;flex-direction:column;gap:4px;max-height:34vh;overflow-y:auto}
+.stat-row{
+  display:flex;align-items:center;gap:8px;
+  background:#191c22;border:1px solid var(--border);
+  border-radius:6px;padding:4px 8px;font-size:12px;
+}
+.stat-row i{width:16px;height:16px;border-radius:4px;border:1px solid rgba(255,255,255,.2);flex-shrink:0}
+.stat-row .code{width:34px;color:var(--accent-2);font-weight:bold}
+.stat-row .cnt{margin-left:auto;color:var(--text)}
+#statTotal{color:var(--text-dim);font-size:11px;margin-top:6px}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ================= 左侧：功能控制面板 ================= -->
+  <aside class="panel" id="leftPanel">
+    <h1>⬢ 拼豆图纸编辑器</h1>
+
+    <div class="sec">
+      <h2>画布尺寸（4 ~ 104）</h2>
+      <div class="row">
+        <label>宽</label><input type="number" id="inW" min="4" max="104" value="60">
+        <label>高</label><input type="number" id="inH" min="4" max="104" value="60">
+        <button class="btn grow" id="btnApplySize">应用(清空)</button>
+      </div>
+      <div class="row" id="presetRow">
+        <button class="btn sm preset" data-s="16">16²</button>
+        <button class="btn sm preset" data-s="24">24²</button>
+        <button class="btn sm preset" data-s="32">32²</button>
+        <button class="btn sm preset" data-s="40">40²</button>
+        <button class="btn sm preset" data-s="48">48²</button>
+        <button class="btn sm preset" data-s="60">60²</button>
+        <button class="btn sm preset" data-s="104">104²</button>
+      </div>
+      <div class="row"><button class="btn grow" id="btnClear">清空画布</button></div>
+    </div>
+
+    <div class="sec">
+      <h2>显示设置</h2>
+      <div class="row">
+        <button class="btn grow" id="modeBlock">色块图纸</button>
+        <button class="btn grow" id="modeBead">圆形豆子</button>
+      </div>
+      <div class="row">
+        <label class="chk"><input type="checkbox" id="ckGrid" checked>网格线</label>
+        <label class="chk"><input type="checkbox" id="ckRuler" checked>坐标标尺</label>
+        <label class="chk"><input type="checkbox" id="ckCode">色号数字</label>
+      </div>
+    </div>
+
+    <div class="sec">
+      <h2>绘图工具</h2>
+      <div class="row">
+        <button class="btn grow tool" id="toolPen">✏ 画笔</button>
+        <button class="btn grow tool" id="toolEraser">◻ 橡皮</button>
+      </div>
+      <div class="row">
+        <button class="btn grow tool" id="toolPicker">✚ 取色</button>
+        <button class="btn grow tool" id="toolPan">🖐 拖动</button>
+      </div>
+      <div class="row">
+        <button class="btn grow" id="btnUndo">↶ 撤销</button>
+        <button class="btn grow" id="btnRedo">↷ 重做</button>
+      </div>
+      <div class="row"><span style="color:var(--text-dim);font-size:11px">按住拖拽连续绘制 · 撤销重做50步 (Ctrl+Z/Y)<br>滚轮缩放 · 中键/右键或抓手拖动画布</span></div>
+    </div>
+
+    <div class="sec">
+      <h2>图案变换</h2>
+      <div class="row">
+        <button class="btn grow" id="btnMirrorH">⇋ 水平镜像</button>
+        <button class="btn grow" id="btnMirrorV">⇅ 垂直镜像</button>
+      </div>
+      <div class="row">
+        <button class="btn grow" id="btnRotate">⟳ 旋转90°</button>
+      </div>
+    </div>
+
+    <div class="sec">
+      <h2>参考底图 / 图片转图纸</h2>
+      <div class="row">
+        <button class="btn grow" id="btnUpload">📁 上传图片</button>
+        <button class="btn" id="btnClearRef">移除</button>
+      </div>
+      <div class="row">
+        <label>透明度</label>
+        <input type="range" id="rgOpacity" min="0" max="100" value="50">
+        <span id="opVal" style="width:32px">50%</span>
+      </div>
+      <div class="row">
+        <label>最大用色</label>
+        <input type="number" id="inMaxColors" min="2" max="32" value="16">
+        <span style="color:var(--text-dim);font-size:11px">(2~32)</span>
+      </div>
+      <div class="row">
+        <button class="btn grow" id="btnConvert" style="border-color:var(--accent)">⚡ 一键转为拼豆图纸</button>
+      </div>
+      <input type="file" id="fileImg" accept="image/*">
+    </div>
+
+    <div class="sec">
+      <h2>导出 / 工程</h2>
+      <div class="row">
+        <button class="btn grow" id="btnPng">🖨 导出打印PNG</button>
+      </div>
+      <div class="row">
+        <button class="btn grow" id="btnSave">💾 保存JSON</button>
+        <button class="btn grow" id="btnLoad">📂 读取JSON</button>
+      </div>
+      <div class="row">
+        <button class="btn grow" id="btnPrint">🖨 打印预览</button>
+      </div>
+      <input type="file" id="fileJson" accept=".json,application/json">
+    </div>
+  </aside>
+
+  <!-- ================= 中间：画布预览区 ================= -->
+  <main id="centerPanel">
+    <div id="topBar">
+      <span class="brand">PIN·DOU STUDIO</span>
+      <span id="sizeInfo"></span>
+      <span id="modeInfo"></span>
+      <span style="margin-left:auto;display:flex;gap:5px;align-items:center">
+        <button class="btn sm" id="btnZoomOut">−</button>
+        <span id="zoomVal" style="min-width:44px;text-align:center;color:var(--accent-2)">100%</span>
+        <button class="btn sm" id="btnZoomIn">＋</button>
+        <button class="btn sm" id="btnZoom100">1:1</button>
+        <button class="btn sm" id="btnZoomFit">适应窗口</button>
+      </span>
+    </div>
+    <div id="viewport">
+      <div id="assembly">
+        <canvas id="corner"></canvas>
+        <canvas id="hRuler"></canvas>
+        <canvas id="vRuler"></canvas>
+        <div id="stack">
+          <canvas id="refCanvas"></canvas>
+          <canvas id="mainCanvas"></canvas>
+        </div>
+      </div>
+    </div>
+    <div id="legendBar"><span class="legend-empty">使用颜色图例将显示在这里</span></div>
+    <div id="statusBar">
+      <span id="stCoord">坐标: -</span>
+      <span id="stTool">工具: 画笔</span>
+      <span id="stColor">颜色: -</span>
+    </div>
+  </main>
+
+  <!-- ================= 右侧：色板 + 用料统计 ================= -->
+  <aside class="panel" id="rightPanel">
+    <div class="sec">
+      <h2>当前颜色</h2>
+      <div id="curColorWrap">
+        <div id="curColor"></div>
+        <div id="curColorInfo"><b>-</b><br><span style="color:var(--text-dim)">点击色板选色</span></div>
+      </div>
+    </div>
+    <div class="sec">
+      <h2>拼豆色板（点击切换绘制颜色）</h2>
+      <div id="palette"></div>
+    </div>
+    <div class="sec">
+      <h2>用料统计（实时）</h2>
+      <div id="statList"></div>
+      <div id="statTotal"></div>
+    </div>
+  </aside>
+</div>
+
+<!-- 自定义确认框 / 提示条 -->
+<div id="modalMask">
+  <div id="modalBox">
+    <div id="modalMsg"></div>
+    <div id="modalBtns">
+      <button class="btn" id="modalCancel">取消</button>
+      <button class="btn on" id="modalOk">确定</button>
+    </div>
+  </div>
+</div>
+<div id="toastWrap"></div>
+
+<script>
+"use strict";
+/* ============================================================
+ * 拼豆图纸生成编辑器 —— 单文件离线版
+ * 原生 JS，无外部依赖。
+ * 结构：
+ *   1. 固定拼豆色板数据
+ *   2. 全局状态 State
+ *   3. 布局与标尺（保证标尺与画布严格对齐）
+ *   4. 渲染（双层 Canvas：底层参考图 / 上层像素图纸）
+ *   5. 交互（按住拖拽绘制 / 工具 / 撤销重做50步）
+ *   6. 变换（镜像 / 旋转90° 并同步坐标标尺）
+ *   7. 参考底图与图片转图纸（RGB 加权欧式距离 + 防大面积误判白色）
+ *   8. 统计 / 图例
+ *   9. 导出 PNG（白底 + 可选标尺）/ JSON 工程 / 打印预览
+ * ============================================================ */
+
+/* ---------- 1. 固定拼豆色板：MARD 标准 221 色（A~H + M 共 9 系） ---------- */
+const PALETTE = [
+  /* A 黄/橙系 26 色 */
+  ["A1","#FAF4C8"],["A2","#FFFFD5"],["A3","#FEFF8B"],["A4","#FBED56"],
+  ["A5","#F4D738"],["A6","#FEAC4C"],["A7","#FE8B4C"],["A8","#FFDA45"],
+  ["A9","#FF995B"],["A10","#F77C31"],["A11","#FFDD99"],["A12","#FE9F72"],
+  ["A13","#FFC365"],["A14","#FD543D"],["A15","#FFF365"],["A16","#FFFF9F"],
+  ["A17","#FFE36E"],["A18","#FEBE7D"],["A19","#FD7C72"],["A20","#FFD568"],
+  ["A21","#FFE395"],["A22","#F4F57D"],["A23","#E6C9B7"],["A24","#F7F8A2"],
+  ["A25","#FFD67D"],["A26","#FFC830"],
+  /* B 绿系 32 色 */
+  ["B1","#E6EE31"],["B2","#63F347"],["B3","#9EF780"],["B4","#5DE035"],
+  ["B5","#35E352"],["B6","#65E2A6"],["B7","#3DAF80"],["B8","#1C9C4F"],
+  ["B9","#27523A"],["B10","#95D3C2"],["B11","#5D722A"],["B12","#166F41"],
+  ["B13","#CAEB7B"],["B14","#ADE946"],["B15","#2E5132"],["B16","#C5ED9C"],
+  ["B17","#9BB13A"],["B18","#E6EE49"],["B19","#24B88C"],["B20","#C2F0CC"],
+  ["B21","#156A6B"],["B22","#0B3C43"],["B23","#303A21"],["B24","#EEFCA5"],
+  ["B25","#4E846D"],["B26","#8D7A35"],["B27","#CCE1AF"],["B28","#9EE5B9"],
+  ["B29","#C5E254"],["B30","#E2FCB1"],["B31","#B0E792"],["B32","#9CAB5A"],
+  /* C 蓝系 29 色 */
+  ["C1","#E8FFE7"],["C2","#A9F9FC"],["C3","#A0E2FB"],["C4","#41CCFF"],
+  ["C5","#01ACEB"],["C6","#50AAF0"],["C7","#3677D2"],["C8","#0F54C0"],
+  ["C9","#324BCA"],["C10","#3EBCE2"],["C11","#28DDDE"],["C12","#1C334D"],
+  ["C13","#CDE8FF"],["C14","#D5FDFF"],["C15","#22C4C6"],["C16","#1557A8"],
+  ["C17","#04D1F6"],["C18","#1D3344"],["C19","#1887A2"],["C20","#176DAF"],
+  ["C21","#BEDDFF"],["C22","#67B4BE"],["C23","#C8E2FF"],["C24","#7CC4FF"],
+  ["C25","#A9E5E5"],["C26","#3CAED8"],["C27","#D3DFFA"],["C28","#BBCFED"],
+  ["C29","#34488E"],
+  /* D 紫系 26 色 */
+  ["D1","#AEB4F2"],["D2","#858EDD"],["D3","#2F54AF"],["D4","#182A84"],
+  ["D5","#B843C5"],["D6","#AC7BDE"],["D7","#8854B3"],["D8","#E2D3FF"],
+  ["D9","#D5B9F8"],["D10","#361851"],["D11","#B9BAE1"],["D12","#DE9AD4"],
+  ["D13","#B90095"],["D14","#8B279B"],["D15","#2F1F90"],["D16","#E3E1EE"],
+  ["D17","#C4D4F6"],["D18","#A45EC7"],["D19","#D8C3D7"],["D20","#9C32B2"],
+  ["D21","#9A009B"],["D22","#333A95"],["D23","#EBDAFC"],["D24","#7786E5"],
+  ["D25","#494FC7"],["D26","#DFC2F8"],
+  /* E 粉系 24 色 */
+  ["E1","#FDD3CC"],["E2","#FEC0DF"],["E3","#FFB7E7"],["E4","#E8649E"],
+  ["E5","#F551A2"],["E6","#F13D74"],["E7","#C63478"],["E8","#FFDBE9"],
+  ["E9","#E970CC"],["E10","#D33793"],["E11","#FCDDD2"],["E12","#F78FC3"],
+  ["E13","#B5006D"],["E14","#FFD1BA"],["E15","#F8C7C9"],["E16","#FFF3EB"],
+  ["E17","#FFE2EA"],["E18","#FFC7DB"],["E19","#FEBAD5"],["E20","#D8C7D1"],
+  ["E21","#BD9DA1"],["E22","#B785A1"],["E23","#937A8D"],["E24","#E1BCE8"],
+  /* F 红系 25 色 */
+  ["F1","#FD957B"],["F2","#FC3D46"],["F3","#F74941"],["F4","#FC283C"],
+  ["F5","#E7002F"],["F6","#943630"],["F7","#971937"],["F8","#BC0028"],
+  ["F9","#E2677A"],["F10","#8A4526"],["F11","#5A2121"],["F12","#FD4E6A"],
+  ["F13","#F35744"],["F14","#FFA9AD"],["F15","#D30022"],["F16","#FEC2A6"],
+  ["F17","#E69C79"],["F18","#D37C46"],["F19","#C1444A"],["F20","#CD9391"],
+  ["F21","#F7B4C6"],["F22","#FDC0D0"],["F23","#F67E66"],["F24","#E698AA"],
+  ["F25","#E54B4F"],
+  /* G 肤/棕系 21 色 */
+  ["G1","#FFE2CE"],["G2","#FFC4AA"],["G3","#F4C3A5"],["G4","#E1B383"],
+  ["G5","#EDB045"],["G6","#E99C17"],["G7","#9D5B3E"],["G8","#753832"],
+  ["G9","#E6B483"],["G10","#D98C39"],["G11","#E0C593"],["G12","#FFC890"],
+  ["G13","#B7714A"],["G14","#8D614C"],["G15","#FCF9E0"],["G16","#F2D9BA"],
+  ["G17","#78524B"],["G18","#FFE4CC"],["G19","#E07935"],["G20","#A94023"],
+  ["G21","#B88558"],
+  /* H 白灰黑系 23 色 */
+  ["H1","#FDFBFF"],["H2","#FEFFFF"],["H3","#B6B1BA"],["H4","#89858C"],
+  ["H5","#48464E"],["H6","#2F2B2F"],["H7","#000000"],["H8","#E7D6DB"],
+  ["H9","#EDEDED"],["H10","#EEE9EA"],["H11","#CECDD5"],["H12","#FFF5ED"],
+  ["H13","#F5ECD2"],["H14","#CFD7D3"],["H15","#98A6A8"],["H16","#1D1414"],
+  ["H17","#F1EDED"],["H18","#FFFDF0"],["H19","#F6EFE2"],["H20","#949FA3"],
+  ["H21","#FFFBE1"],["H22","#CACAD4"],["H23","#9A9D94"],
+  /* M 莫兰迪系 15 色 */
+  ["M1","#BCC6B8"],["M2","#8AA386"],["M3","#697D80"],["M4","#E3D2BC"],
+  ["M5","#D0CCAA"],["M6","#B0A782"],["M7","#B4A497"],["M8","#B38281"],
+  ["M9","#A58767"],["M10","#C5B2BC"],["M11","#9F7594"],["M12","#644749"],
+  ["M13","#D19066"],["M14","#C77362"],["M15","#757D78"],
+];
+/* 预解析 RGB，供距离匹配使用 */
+const PAL_RGB = PALETTE.map(([,hex])=>{
+  const n = parseInt(hex.slice(1),16);
+  return [(n>>16)&255,(n>>8)&255,n&255];
+});
+const EMPTY = -1;                 // 空格子
+const CELL  = 16;                 // 单元格固定 16px
+const RULER = 26;                 // 标尺厚度
+const MAX_HISTORY = 50;           // 撤销重做最多 50 步
+
+/* ---------- 2. 全局状态 ---------- */
+const state = {
+  w: 60, h: 60,                   // 画布格数，默认 60x60（上限 104）
+  grid: null,                     // Int16Array，值为色板下标或 EMPTY
+  mode: "block",                  // block=色块图纸 / bead=仿真圆形豆子
+  showGrid: true,
+  showRuler: true,
+  showCode: false,
+  tool: "pen",                    // pen / eraser / picker
+  colorIdx: 3,                    // 当前绘制颜色（默认 G4 之外选个亮的，见 init）
+  refImg: null,                   // 参考底图 Image
+  refOpacity: 0.5,
+  zoom: 1,                        // 视图缩放（0.25 ~ 4，超大画布自动收紧上限）
+  undoStack: [], redoStack: [],
+  drawing: false,
+};
+
+/* ---------- DOM 快捷 ---------- */
+const $ = id => document.getElementById(id);
+const mainCv = $("mainCanvas"), refCv = $("refCanvas");
+const hRuler = $("hRuler"), vRuler = $("vRuler"), cornerCv = $("corner");
+const mainCtx = mainCv.getContext("2d"), refCtx = refCv.getContext("2d");
+
+/* 数值钳制工具：所有输入统一限制范围 */
+function clamp(v,min,max){ v = Math.round(Number(v)); if(!Number.isFinite(v)) v = min; return Math.min(max,Math.max(min,v)); }
+
+/* 视图缩放：dc() = 当前显示单元格像素；上限随画布尺寸收紧，避免超大 Canvas 撑爆内存 */
+function maxZoom(){ return Math.min(4, 6000/(Math.max(state.w,state.h)*CELL)); }
+function dc(){ return CELL*state.zoom; }
+
+/* ---------- 自定义确认框 / 提示条 ----------
+ * 原生 confirm/alert 在沙盒 iframe（如在线预览）中会被静默拦截，
+ * 导致按钮"点了没反应"，因此全部改为页面内实现。 */
+let _modalOk = null;
+function uiConfirm(msg, onOk){
+  $("modalMsg").textContent = msg;
+  _modalOk = onOk;
+  $("modalMask").classList.add("show");
+}
+$("modalOk").onclick = ()=>{
+  $("modalMask").classList.remove("show");
+  const fn = _modalOk; _modalOk = null;
+  if(fn) fn();
+};
+$("modalCancel").onclick = ()=>{ $("modalMask").classList.remove("show"); _modalOk = null; };
+$("modalMask").addEventListener("click", e=>{ if(e.target.id==="modalMask") $("modalCancel").click(); });
+function uiToast(msg, ms=2600){
+  const t = document.createElement("div");
+  t.className = "toast";
+  t.textContent = msg;
+  $("toastWrap").appendChild(t);
+  setTimeout(()=>t.remove(), ms);
+}
+
+/* ============================================================
+ * 3. 布局与标尺
+ * ============================================================ */
+function layout(){
+  state.zoom = Math.min(state.zoom, maxZoom());
+  const c = dc();
+  const pw = Math.round(state.w*c), ph = Math.round(state.h*c);
+  $("stack").style.width  = pw+"px";
+  $("stack").style.height = ph+"px";
+  $("stack").style.backgroundSize = `${c}px ${c}px`;   /* 底纹跟随缩放 */
+  for(const cv of [mainCv, refCv]){ cv.width = pw; cv.height = ph; }
+  hRuler.width = pw;  hRuler.height = RULER;
+  vRuler.width = RULER; vRuler.height = ph;
+  cornerCv.width = RULER; cornerCv.height = RULER;
+  $("zoomVal").textContent = Math.round(state.zoom*100)+"%";
+  document.getElementById("assembly").classList.toggle("ruler-hidden", !state.showRuler);
+  drawRulers();
+  renderRef();
+  renderMain();
+  $("sizeInfo").textContent = `画布 ${state.w} × ${state.h} 格 · 共 ${state.w*state.h} 格`;
+}
+
+/* 绘制顶部横向 + 左侧纵向坐标标尺（1 起始，每 5 格标数字） */
+function drawRulers(){
+  const font = "10px Consolas,monospace";
+  /* 横向 */
+  let c = hRuler.getContext("2d");
+  c.clearRect(0,0,hRuler.width,hRuler.height);
+  c.fillStyle = "#1c1f26"; c.fillRect(0,0,hRuler.width,hRuler.height);
+  c.strokeStyle = "#3a4150"; c.fillStyle = "#8b919e"; c.font = font;
+  c.textAlign = "center"; c.textBaseline = "bottom";
+  const cw = dc();
+  for(let x=0;x<state.w;x++){
+    const px = x*cw, n = x+1, major = (n===1 || n%5===0);
+    c.beginPath();
+    c.moveTo(px+cw-0.5, RULER - (major?10:5));
+    c.lineTo(px+cw-0.5, RULER);
+    c.stroke();
+    if(major) c.fillText(n, px+cw/2, RULER-9);
+  }
+  c.strokeStyle="#ff7a1a55";
+  c.strokeRect(0.5,0.5,hRuler.width-1,hRuler.height-1);
+  /* 纵向 */
+  c = vRuler.getContext("2d");
+  c.clearRect(0,0,vRuler.width,vRuler.height);
+  c.fillStyle = "#1c1f26"; c.fillRect(0,0,vRuler.width,vRuler.height);
+  c.strokeStyle = "#3a4150"; c.fillStyle = "#8b919e"; c.font = font;
+  c.textAlign = "right"; c.textBaseline = "middle";
+  for(let y=0;y<state.h;y++){
+    const py = y*cw, n = y+1, major = (n===1 || n%5===0);
+    c.beginPath();
+    c.moveTo(RULER-(major?10:5), py+cw-0.5);
+    c.lineTo(RULER, py+cw-0.5);
+    c.stroke();
+    if(major) c.fillText(n, RULER-11, py+cw/2+0.5);
+  }
+  c.strokeStyle="#ff7a1a55";
+  c.strokeRect(0.5,0.5,vRuler.width-1,vRuler.height-1);
+  /* 角落 */
+  c = cornerCv.getContext("2d");
+  c.fillStyle = "#1c1f26"; c.fillRect(0,0,RULER,RULER);
+  c.strokeStyle="#ff7a1a55"; c.strokeRect(0.5,0.5,RULER-1,RULER-1);
+}
+
+/* ============================================================
+ * 4. 渲染
+ * ============================================================ */
+/* 底层：参考底图 */
+function renderRef(){
+  refCtx.clearRect(0,0,refCv.width,refCv.height);
+  if(!state.refImg) return;
+  refCtx.save();
+  refCtx.globalAlpha = state.refOpacity;
+  /* contain 适配并居中 */
+  const img = state.refImg;
+  const s = Math.min(refCv.width/img.width, refCv.height/img.height);
+  const dw = img.width*s, dh = img.height*s;
+  refCtx.imageSmoothingEnabled = true;
+  refCtx.drawImage(img,(refCv.width-dw)/2,(refCv.height-dh)/2,dw,dh);
+  refCtx.restore();
+}
+
+/* 文字对比色：亮底黑字、暗底白字 */
+function textColorFor(idx){
+  const [r,g,b] = PAL_RGB[idx];
+  return (r*0.299+g*0.587+b*0.114) > 140 ? "#000" : "#fff";
+}
+
+/* 在指定 ctx 上绘制整张图纸（编辑视图与导出共用） */
+function paintPattern(ctx, cell, opts){
+  const {w,h,grid} = state;
+  const {mode, showGrid, showCode, bg} = opts;
+  if(bg){ ctx.fillStyle = bg; ctx.fillRect(0,0,w*cell,h*cell); }
+  /* 色块 / 豆子 */
+  for(let y=0;y<h;y++){
+    for(let x=0;x<w;x++){
+      const v = grid[y*w+x];
+      if(v===EMPTY) continue;
+      ctx.fillStyle = PALETTE[v][1];
+      if(mode==="block"){
+        ctx.fillRect(x*cell,y*cell,cell,cell);
+      }else{
+        /* 仿真圆形豆子：外圆 + 中孔（evenodd 环形） */
+        const cx = x*cell+cell/2, cy = y*cell+cell/2;
+        const rOut = cell*0.46, rIn = cell*0.16;
+        ctx.beginPath();
+        ctx.arc(cx,cy,rOut,0,Math.PI*2);
+        ctx.arc(cx,cy,rIn,0,Math.PI*2,true);
+        ctx.fill("evenodd");
+        /* 轻微高光提升立体感 */
+        ctx.beginPath();
+        ctx.arc(cx-rOut*0.3,cy-rOut*0.3,rOut*0.16,0,Math.PI*2);
+        ctx.fillStyle = "rgba(255,255,255,.35)";
+        ctx.fill();
+      }
+    }
+  }
+  /* 网格线 */
+  if(showGrid){
+    ctx.strokeStyle = opts.gridColor;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for(let x=0;x<=w;x++){ ctx.moveTo(x*cell+0.5,0); ctx.lineTo(x*cell+0.5,h*cell); }
+    for(let y=0;y<=h;y++){ ctx.moveTo(0,y*cell+0.5); ctx.lineTo(w*cell,y*cell+0.5); }
+    ctx.stroke();
+    /* 每 5 格加粗参考线，便于数格子 */
+    ctx.strokeStyle = opts.gridColor5;
+    ctx.beginPath();
+    for(let x=0;x<=w;x+=5){ ctx.moveTo(x*cell+0.5,0); ctx.lineTo(x*cell+0.5,h*cell); }
+    for(let y=0;y<=h;y+=5){ ctx.moveTo(0,y*cell+0.5); ctx.lineTo(w*cell,y*cell+0.5); }
+    ctx.stroke();
+  }
+  /* 色号数字 */
+  if(showCode){
+    ctx.font = `bold ${Math.max(6,Math.floor(cell*0.38))}px Consolas,monospace`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    for(let y=0;y<h;y++){
+      for(let x=0;x<w;x++){
+        const v = grid[y*w+x];
+        if(v===EMPTY) continue;
+        ctx.fillStyle = textColorFor(v);
+        ctx.fillText(PALETTE[v][0], x*cell+cell/2, y*cell+cell/2+0.5);
+      }
+    }
+  }
+}
+
+/* 上层：像素图纸编辑视图 */
+function renderMain(){
+  mainCtx.clearRect(0,0,mainCv.width,mainCv.height);
+  paintPattern(mainCtx, dc(), {
+    mode: state.mode,
+    showGrid: state.showGrid,
+    showCode: state.showCode,
+    bg: null,                          /* 透明，露出底层参考图/底纹 */
+    gridColor: "rgba(255,255,255,.10)",
+    gridColor5: "rgba(255,160,80,.28)",
+  });
+}
+
+/* ============================================================
+ * 5. 撤销 / 重做 / 修改入口
+ * ============================================================ */
+function snapshot(){ return {w:state.w, h:state.h, grid:state.grid.slice()}; }
+function pushHistory(){
+  state.undoStack.push(snapshot());
+  if(state.undoStack.length > MAX_HISTORY) state.undoStack.shift();
+  state.redoStack.length = 0;
+  updateHistBtns();
+}
+function applySnap(s){
+  state.w = s.w; state.h = s.h; state.grid = s.grid.slice();
+  $("inW").value = s.w; $("inH").value = s.h;
+  layout(); refreshStats();
+}
+function undo(){
+  if(!state.undoStack.length) return;
+  state.redoStack.push(snapshot());
+  applySnap(state.undoStack.pop());
+  updateHistBtns();
+}
+function redo(){
+  if(!state.redoStack.length) return;
+  state.undoStack.push(snapshot());
+  applySnap(state.redoStack.pop());
+  updateHistBtns();
+}
+function updateHistBtns(){
+  $("btnUndo").disabled = !state.undoStack.length;
+  $("btnRedo").disabled = !state.redoStack.length;
+}
+
+/* ============================================================
+ * 6. 画布交互（Pointer 事件，按住拖拽连续绘制）
+ * ============================================================ */
+function cellFromEvent(e){
+  const r = mainCv.getBoundingClientRect();
+  const c = dc();
+  const x = Math.floor((e.clientX-r.left)/c);
+  const y = Math.floor((e.clientY-r.top)/c);
+  if(x<0||y<0||x>=state.w||y>=state.h) return null;
+  return {x,y};
+}
+function paintCell(x,y){
+  const idx = y*state.w+x;
+  const val = state.tool==="eraser" ? EMPTY : state.colorIdx;
+  if(state.grid[idx]===val) return;
+  state.grid[idx] = val;
+  renderMain(); refreshStats();
+}
+mainCv.addEventListener("pointerdown", e=>{
+  if(e.button!==0 || state.tool==="pan") return;   /* 中键/右键/抓手 → 平移，见 viewport 处理 */
+  e.preventDefault();
+  const c = cellFromEvent(e);
+  if(!c) return;
+  if(state.tool==="picker"){
+    const v = state.grid[c.y*state.w+c.x];
+    if(v!==EMPTY){ setColor(v); setTool("pen"); }
+    return;
+  }
+  pushHistory();
+  state.drawing = true;
+  mainCv.setPointerCapture(e.pointerId);
+  paintCell(c.x,c.y);
+});
+mainCv.addEventListener("pointermove", e=>{
+  const c = cellFromEvent(e);
+  $("stCoord").textContent = c ? `坐标: 列${c.x+1}, 行${c.y+1}` : "坐标: -";
+  if(!state.drawing || !c) return;
+  paintCell(c.x,c.y);
+});
+mainCv.addEventListener("pointerup",   ()=>{ state.drawing=false; });
+mainCv.addEventListener("pointerleave",()=>{ $("stCoord").textContent="坐标: -"; });
+window.addEventListener("keydown", e=>{
+  if((e.ctrlKey||e.metaKey) && !e.shiftKey && e.key.toLowerCase()==="z"){ e.preventDefault(); undo(); }
+  if((e.ctrlKey||e.metaKey) && (e.key.toLowerCase()==="y" || (e.shiftKey&&e.key.toLowerCase()==="z"))){ e.preventDefault(); redo(); }
+});
+
+/* ============================================================
+ * 7. 工具 / 显示切换
+ * ============================================================ */
+function setTool(t){
+  state.tool = t;
+  for(const [id,name] of [["toolPen","pen"],["toolEraser","eraser"],["toolPicker","picker"],["toolPan","pan"]])
+    $(id).classList.toggle("on", name===t);
+  $("stTool").textContent = "工具: " + ({pen:"画笔",eraser:"橡皮",picker:"取色器",pan:"拖动"})[t];
+  mainCv.style.cursor = t==="picker" ? "copy" : (t==="pan" ? "grab" : "crosshair");
+}
+
+/* ---------- 视图缩放与平移 ---------- */
+function setZoom(nz, cx, cy){
+  nz = Math.min(maxZoom(), Math.max(0.25, nz));
+  if(Math.abs(nz-state.zoom) < 1e-4) return;
+  const vp = $("viewport");
+  const r = mainCv.getBoundingClientRect();
+  const ax = cx!=null ? cx : r.left + r.width/2;    /* 缩放锚点（默认画布中心） */
+  const ay = cy!=null ? cy : r.top + r.height/2;
+  const fx = (ax-r.left)/r.width, fy = (ay-r.top)/r.height;
+  state.zoom = nz;
+  layout();
+  const nr = mainCv.getBoundingClientRect();        /* 调整滚动使锚点位置不动 */
+  vp.scrollLeft += (nr.left + fx*nr.width) - ax;
+  vp.scrollTop  += (nr.top  + fy*nr.height) - ay;
+}
+function zoomFit(){
+  const vp = $("viewport");
+  const rl = state.showRuler ? RULER : 0;
+  const fit = Math.min(
+    (vp.clientWidth-70-rl)/(state.w*CELL),
+    (vp.clientHeight-70-rl)/(state.h*CELL)
+  );
+  setZoom(fit);
+}
+$("btnZoomIn").onclick  = ()=> setZoom(state.zoom*1.25);
+$("btnZoomOut").onclick = ()=> setZoom(state.zoom/1.25);
+$("btnZoom100").onclick = ()=> setZoom(1);
+$("btnZoomFit").onclick = zoomFit;
+/* 滚轮：以鼠标为中心缩放 */
+$("viewport").addEventListener("wheel", e=>{
+  e.preventDefault();
+  setZoom(state.zoom * (e.deltaY<0 ? 1.15 : 1/1.15), e.clientX, e.clientY);
+},{passive:false});
+/* 平移：抓手工具左键 / 任意工具下中键或右键按住拖拽 */
+const pan = {on:false, x:0, y:0, sl:0, st:0};
+$("viewport").addEventListener("pointerdown", e=>{
+  const panButton = e.button===1 || e.button===2 || (e.button===0 && state.tool==="pan");
+  if(!panButton) return;
+  e.preventDefault();
+  const vp = $("viewport");
+  pan.on = true; pan.x = e.clientX; pan.y = e.clientY;
+  pan.sl = vp.scrollLeft; pan.st = vp.scrollTop;
+  vp.setPointerCapture(e.pointerId);
+  vp.style.cursor = "grabbing";
+});
+$("viewport").addEventListener("pointermove", e=>{
+  if(!pan.on) return;
+  const vp = $("viewport");
+  vp.scrollLeft = pan.sl - (e.clientX - pan.x);
+  vp.scrollTop  = pan.st - (e.clientY - pan.y);
+});
+for(const ev of ["pointerup","pointercancel"])
+  $("viewport").addEventListener(ev, ()=>{ pan.on=false; $("viewport").style.cursor=""; });
+$("viewport").addEventListener("contextmenu", e=> e.preventDefault());
+function setMode(m){
+  state.mode = m;
+  $("modeBlock").classList.toggle("on", m==="block");
+  $("modeBead").classList.toggle("on", m==="bead");
+  $("modeInfo").textContent = m==="block" ? "模式: 色块图纸" : "模式: 仿真豆子";
+  renderMain();
+}
+function setColor(i){
+  state.colorIdx = i;
+  $("curColor").style.background = PALETTE[i][1];
+  $("curColorInfo").innerHTML = `<b>${PALETTE[i][0]}</b><br><span style="color:var(--text-dim)">${PALETTE[i][1]}</span>`;
+  $("stColor").textContent = `颜色: ${PALETTE[i][0]} ${PALETTE[i][1]}`;
+  document.querySelectorAll(".sw").forEach(el=>el.classList.toggle("sel", +el.dataset.i===i));
+}
+
+/* ============================================================
+ * 8. 尺寸 / 清空 / 变换
+ * ============================================================ */
+function newGrid(w,h){ const g = new Int16Array(w*h); g.fill(EMPTY); return g; }
+function gridHasContent(){ return state.grid.some(v=>v!==EMPTY); }
+
+function applySize(w,h){
+  w = clamp(w,4,104); h = clamp(h,4,104);
+  $("inW").value = w; $("inH").value = h;
+  const doIt = ()=>{
+    pushHistory();
+    state.w = w; state.h = h;
+    state.grid = newGrid(w,h);
+    layout(); refreshStats();
+    uiToast(`已生成 ${w}×${h} 空白图纸`);
+  };
+  if(gridHasContent()) uiConfirm(`切换为 ${w}×${h} 将清空当前画布，继续？`, doIt);
+  else doIt();
+}
+function clearCanvas(){
+  if(!gridHasContent()){ uiToast("画布已是空的"); return; }
+  uiConfirm("确定清空画布？", ()=>{
+    pushHistory();
+    state.grid = newGrid(state.w,state.h);
+    renderMain(); refreshStats();
+    uiToast("画布已清空");
+  });
+}
+/* 水平镜像（左右翻转） */
+function mirrorH(){
+  pushHistory();
+  const {w,h,grid} = state, g = newGrid(w,h);
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++) g[y*w+x] = grid[y*w+(w-1-x)];
+  state.grid = g; renderMain(); refreshStats();
+}
+/* 垂直镜像（上下翻转） */
+function mirrorV(){
+  pushHistory();
+  const {w,h,grid} = state, g = newGrid(w,h);
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++) g[y*w+x] = grid[(h-1-y)*w+x];
+  state.grid = g; renderMain(); refreshStats();
+}
+/* 顺时针旋转 90°：宽高互换，坐标标尺同步更新 */
+function rotate90(){
+  pushHistory();
+  const {w,h,grid} = state;
+  const nw = h, nh = w, g = newGrid(nw,nh);
+  for(let y=0;y<h;y++)
+    for(let x=0;x<w;x++)
+      g[x*nw + (h-1-y)] = grid[y*w+x];
+  state.w = nw; state.h = nh; state.grid = g;
+  $("inW").value = nw; $("inH").value = nh;
+  layout(); refreshStats();
+}
+
+/* ============================================================
+ * 9. 参考底图与图片转图纸
+ * ============================================================ */
+$("btnUpload").onclick = ()=> $("fileImg").click();
+$("fileImg").addEventListener("change", e=>{
+  const f = e.target.files[0];
+  if(!f) return;
+  const url = URL.createObjectURL(f);
+  const img = new Image();
+  img.onload = ()=>{ state.refImg = img; renderRef(); URL.revokeObjectURL(url); };
+  img.onerror = ()=>{ uiToast("图片读取失败"); URL.revokeObjectURL(url); };
+  img.src = url;
+  e.target.value = "";
+});
+$("btnClearRef").onclick = ()=>{ state.refImg = null; renderRef(); };
+$("rgOpacity").addEventListener("input", e=>{
+  const v = clamp(e.target.value,0,100);
+  state.refOpacity = v/100;
+  $("opVal").textContent = v+"%";
+  renderRef();
+});
+
+/* 颜色匹配：加权欧式距离 + 亮度惩罚。
+ * 防“大面积误判为白色”优化：
+ *   a) 半透明像素先在白底上合成，透明度过低的格子直接留空；
+ *   b) 距离中加入亮度差惩罚，浅色调不会被吸附到纯白；
+ *   c) 候选色是近白(G1/G2)而原色明显有色相或不够亮时，改选次优的非白色。 */
+function matchColor(r,g,b){
+  let best=-1, bestD=Infinity, second=-1, secondD=Infinity;
+  const lum = (r+g+b)/3;
+  for(let i=0;i<PAL_RGB.length;i++){
+    const [pr,pg,pb] = PAL_RGB[i];
+    const dr=r-pr, dg=g-pg, db=b-pb, dl=lum-(pr+pg+pb)/3;
+    const d = 2*dr*dr + 4*dg*dg + 3*db*db + 1.5*dl*dl;
+    if(d<bestD){ second=best; secondD=bestD; best=i; bestD=d; }
+    else if(d<secondD){ second=i; secondD=d; }
+  }
+  const nearWhite = i => { const [pr,pg,pb]=PAL_RGB[i]; return (pr+pg+pb)/3 > 235; };
+  const sat = Math.max(r,g,b)-Math.min(r,g,b);
+  if(best>=0 && nearWhite(best) && (sat>26 || lum<215) && second>=0 && !nearWhite(second)){
+    return second;
+  }
+  return best;
+}
+
+/* 一键将参考图转为拼豆像素图纸 */
+function convertImage(){
+  if(!state.refImg){ uiToast("请先上传参考图片"); return; }
+  const maxColors = clamp($("inMaxColors").value,2,32);
+  $("inMaxColors").value = maxColors;
+  const {w,h} = state;
+  /* 按 contain 缩放到 w×h 像素的离屏画布，1 像素 = 1 格 */
+  const off = document.createElement("canvas");
+  off.width = w; off.height = h;
+  const oc = off.getContext("2d",{willReadFrequently:true});
+  const img = state.refImg;
+  const s = Math.min(w/img.width, h/img.height);
+  const dw = Math.max(1,Math.round(img.width*s)), dh = Math.max(1,Math.round(img.height*s));
+  oc.imageSmoothingEnabled = true;
+  oc.imageSmoothingQuality = "high";
+  oc.drawImage(img,(w-dw)/2,(h-dh)/2,dw,dh);
+  const data = oc.getImageData(0,0,w,h).data;
+
+  pushHistory();
+  const g = newGrid(w,h);
+  const freq = new Map();          // 色板下标 -> 使用次数
+  for(let i=0;i<w*h;i++){
+    const a = data[i*4+3];
+    if(a<48){ g[i]=EMPTY; continue; }          // 过透明 → 留空
+    /* 半透明在白底上合成，避免变成怪色 */
+    const k = a/255;
+    const r = Math.round(data[i*4]*k + 255*(1-k));
+    const gr= Math.round(data[i*4+1]*k + 255*(1-k));
+    const b = Math.round(data[i*4+2]*k + 255*(1-k));
+    const m = matchColor(r,gr,b);
+    g[i] = m;
+    freq.set(m,(freq.get(m)||0)+1);
+  }
+  /* 限制最大用色数：按使用量保留前 N 种，其余重映射到保留色中最近的 */
+  if(freq.size > maxColors){
+    const kept = [...freq.entries()].sort((a,b)=>b[1]-a[1]).slice(0,maxColors).map(e=>e[0]);
+    const keptSet = new Set(kept);
+    const remap = new Map();
+    for(const idx of freq.keys()){
+      if(keptSet.has(idx)) continue;
+      const [r,gr,b] = PAL_RGB[idx];
+      let best=kept[0], bd=Infinity;
+      for(const kIdx of kept){
+        const [pr,pg,pb] = PAL_RGB[kIdx];
+        const d = 2*(r-pr)**2 + 4*(gr-pg)**2 + 3*(b-pb)**2;
+        if(d<bd){ bd=d; best=kIdx; }
+      }
+      remap.set(idx,best);
+    }
+    for(let i=0;i<g.length;i++) if(g[i]!==EMPTY && remap.has(g[i])) g[i] = remap.get(g[i]);
+  }
+  state.grid = g;
+  renderMain(); refreshStats();
+}
+$("btnConvert").onclick = convertImage;
+
+/* ============================================================
+ * 10. 用料统计 + 画布下方图例
+ * ============================================================ */
+function usage(){
+  const map = new Map();
+  for(const v of state.grid) if(v!==EMPTY) map.set(v,(map.get(v)||0)+1);
+  return [...map.entries()].sort((a,b)=>b[1]-a[1]);
+}
+function refreshStats(){
+  const u = usage();
+  const list = $("statList");
+  list.innerHTML = "";
+  let total = 0;
+  for(const [idx,cnt] of u){
+    total += cnt;
+    const row = document.createElement("div");
+    row.className = "stat-row";
+    row.innerHTML = `<i style="background:${PALETTE[idx][1]}"></i><span class="code">${PALETTE[idx][0]}</span><span style="color:var(--text-dim)">${PALETTE[idx][1]}</span><span class="cnt">${cnt} 颗</span>`;
+    list.appendChild(row);
+  }
+  if(!u.length) list.innerHTML = `<div style="color:var(--text-dim);font-size:11px">画布为空，暂无用料</div>`;
+  $("statTotal").textContent = u.length ? `共 ${u.length} 种颜色 · 合计 ${total} 颗豆子` : "";
+  /* 图例 */
+  const bar = $("legendBar");
+  bar.innerHTML = "";
+  if(!u.length){ bar.innerHTML = `<span class="legend-empty">使用颜色图例将显示在这里</span>`; return; }
+  for(const [idx,cnt] of u){
+    const chip = document.createElement("span");
+    chip.className = "legend-chip";
+    chip.innerHTML = `<i style="background:${PALETTE[idx][1]}"></i>${PALETTE[idx][0]} ×${cnt}`;
+    bar.appendChild(chip);
+  }
+}
+
+/* ============================================================
+ * 11. 导出：白底打印 PNG（带可选坐标标尺）/ JSON / 打印预览
+ * ============================================================ */
+function buildExportCanvas(){
+  const cell = 24;                              // 导出用更大格子保证打印清晰
+  const rl = state.showRuler ? 34 : 0;          // 标尺跟随坐标开关生效
+  const {w,h} = state;
+  const cv = document.createElement("canvas");
+  cv.width = w*cell + rl + 2;
+  cv.height = h*cell + rl + 2;
+  const ctx = cv.getContext("2d");
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fillRect(0,0,cv.width,cv.height);
+  /* 标尺 */
+  if(rl){
+    ctx.fillStyle = "#333";
+    ctx.font = "bold 12px Consolas,monospace";
+    ctx.strokeStyle = "#999";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    for(let x=0;x<w;x++){
+      const n = x+1;
+      if(n===1||n%5===0) ctx.fillText(n, rl + x*cell + cell/2, rl/2);
+    }
+    ctx.textAlign = "right";
+    for(let y=0;y<h;y++){
+      const n = y+1;
+      if(n===1||n%5===0) ctx.fillText(n, rl-6, rl + y*cell + cell/2);
+    }
+  }
+  ctx.save();
+  ctx.translate(rl+1, rl+1);
+  paintPattern(ctx, cell, {
+    mode: state.mode,
+    showGrid: true,                             // 打印图纸始终带网格便于对照
+    showCode: state.showCode,
+    bg: "#FFFFFF",
+    gridColor: "rgba(0,0,0,.18)",
+    gridColor5: "rgba(0,0,0,.45)",
+  });
+  ctx.strokeStyle = "#333";
+  ctx.strokeRect(0.5,0.5,w*cell,h*cell);
+  ctx.restore();
+  return cv;
+}
+$("btnPng").onclick = ()=>{
+  const cv = buildExportCanvas();
+  const a = document.createElement("a");
+  a.download = `拼豆图纸_${state.w}x${state.h}.png`;
+  a.href = cv.toDataURL("image/png");
+  a.click();
+};
+/* JSON 工程文件：保存画布尺寸与像素数据 */
+$("btnSave").onclick = ()=>{
+  const proj = {
+    app: "pindou-editor", version: 1,
+    width: state.w, height: state.h,
+    palette: PALETTE.map(p=>p[0]),
+    pixels: Array.from(state.grid),
+  };
+  const blob = new Blob([JSON.stringify(proj)],{type:"application/json"});
+  const a = document.createElement("a");
+  a.download = `拼豆工程_${state.w}x${state.h}.json`;
+  a.href = URL.createObjectURL(blob);
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+};
+$("btnLoad").onclick = ()=> $("fileJson").click();
+$("fileJson").addEventListener("change", e=>{
+  const f = e.target.files[0];
+  if(!f) return;
+  const fr = new FileReader();
+  fr.onload = ()=>{
+    try{
+      const p = JSON.parse(fr.result);
+      if(p.app!=="pindou-editor" || !Array.isArray(p.pixels)) throw new Error("bad");
+      const w = clamp(p.width,4,104), h = clamp(p.height,4,104);
+      if(p.pixels.length !== w*h) throw new Error("size");
+      /* 兼容色板顺序变化：按保存的色号名映射回当前色板 */
+      const codeToIdx = new Map(PALETTE.map((p,i)=>[p[0],i]));
+      const srcCodes = Array.isArray(p.palette) ? p.palette : PALETTE.map(x=>x[0]);
+      pushHistory();
+      state.w = w; state.h = h;
+      state.grid = newGrid(w,h);
+      for(let i=0;i<w*h;i++){
+        const v = p.pixels[i];
+        if(v===EMPTY || v==null || v<0 || v>=srcCodes.length){ state.grid[i]=EMPTY; continue; }
+        const idx = codeToIdx.get(srcCodes[v]);
+        state.grid[i] = (idx==null) ? EMPTY : idx;
+      }
+      $("inW").value=w; $("inH").value=h;
+      layout(); refreshStats();
+    }catch(err){ uiToast("JSON 工程文件无效或已损坏"); }
+  };
+  fr.readAsText(f);
+  e.target.value = "";
+});
+/* 浏览器打印预览 */
+$("btnPrint").onclick = ()=>{
+  const cv = buildExportCanvas();
+  const win = window.open("","_blank");
+  if(!win){ uiToast("弹窗被拦截：在线预览沙盒里不可用，请下载 HTML 后本地打开"); return; }
+  win.document.write(`<!DOCTYPE html><html><head><title>拼豆图纸打印 ${state.w}x${state.h}</title>
+    <style>body{margin:0;display:flex;justify-content:center;padding:10px}img{max-width:100%}
+    @media print{body{padding:0}}</style></head>
+    <body><img src="${cv.toDataURL("image/png")}" onload="setTimeout(()=>print(),200)"></body></html>`);
+  win.document.close();
+};
+
+/* ============================================================
+ * 12. 色板构建（分组显示，点击切换绘制颜色）
+ * ============================================================ */
+function buildPalette(){
+  const wrap = $("palette");
+  const groups = {A:"黄 / 橙",B:"绿",C:"蓝",D:"紫",E:"粉",F:"红",G:"肤 / 棕",H:"白灰黑",M:"莫兰迪"};
+  const frag = document.createDocumentFragment();
+  for(const [letter,label] of Object.entries(groups)){
+    const div = document.createElement("div");
+    div.className = "pal-group";
+    div.innerHTML = `<h3>${letter} · ${label}</h3>`;
+    const sw = document.createElement("div");
+    sw.className = "swatches";
+    PALETTE.forEach(([code,hex],i)=>{
+      if(code[0]!==letter) return;
+      const b = document.createElement("div");
+      b.className = "sw";
+      b.dataset.i = i;
+      b.title = `${code} ${hex}`;
+      b.style.background = hex;
+      b.onclick = ()=> setColor(i);
+      sw.appendChild(b);
+    });
+    div.appendChild(sw);
+    frag.appendChild(div);
+  }
+  wrap.appendChild(frag);
+}
+
+/* ============================================================
+ * 13. 事件绑定 & 初始化
+ * ============================================================ */
+$("btnApplySize").onclick = ()=> applySize($("inW").value, $("inH").value);
+$("inW").addEventListener("change", e=> e.target.value = clamp(e.target.value,4,104));
+$("inH").addEventListener("change", e=> e.target.value = clamp(e.target.value,4,104));
+$("inMaxColors").addEventListener("change", e=> e.target.value = clamp(e.target.value,2,32));
+document.querySelectorAll(".preset").forEach(b=> b.onclick = ()=> applySize(+b.dataset.s, +b.dataset.s));
+$("btnClear").onclick = clearCanvas;
+$("btnUndo").onclick = undo;
+$("btnRedo").onclick = redo;
+$("btnMirrorH").onclick = mirrorH;
+$("btnMirrorV").onclick = mirrorV;
+$("btnRotate").onclick = rotate90;
+$("toolPen").onclick = ()=> setTool("pen");
+$("toolEraser").onclick = ()=> setTool("eraser");
+$("toolPicker").onclick = ()=> setTool("picker");
+$("modeBlock").onclick = ()=> setMode("block");
+$("modeBead").onclick = ()=> setMode("bead");
+$("ckGrid").onchange = e=>{ state.showGrid = e.target.checked; renderMain(); };
+$("ckCode").onchange = e=>{ state.showCode = e.target.checked; renderMain(); };
+$("ckRuler").onchange = e=>{ state.showRuler = e.target.checked; layout(); };
+
+function init(){
+  state.grid = newGrid(state.w,state.h);
+  buildPalette();
+  setColor(PALETTE.findIndex(p=>p[0]==="A10"));  // 默认选主题橙 A10
+  setTool("pen");
+  setMode("block");
+  layout();
+  refreshStats();
+  updateHistBtns();
+  try{
+    if(window.self !== window.top)
+      uiToast("在线预览沙盒中导出/打印可能受限，建议下载 HTML 离线使用", 4200);
+  }catch(e){}
+}
+init();
+</script>
+</body>
+</html>
