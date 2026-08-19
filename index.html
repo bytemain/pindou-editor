@@ -1207,7 +1207,7 @@ function buildExportCanvas(){
   paintPattern(ctx, cell, {
     mode: state.mode,
     showGrid: true,                             // 打印图纸始终带网格便于对照
-    showCode: state.showCode,
+    showCode: true,                             // 打印图纸始终标注色号，方便照着拼
     bg: "#FFFFFF",
     gridColor: "rgba(0,0,0,.18)",
     gridColor5: "rgba(0,0,0,.45)",
