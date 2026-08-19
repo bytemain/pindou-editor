@@ -371,9 +371,9 @@ input[type=file]{display:none}
         <span id="opVal" style="width:32px">50%</span>
       </div>
       <div class="row">
-        <button class="btn grow" id="btnConvert" style="border-color:var(--accent)">⚡ 一键转为拼豆图纸</button>
+        <button class="btn grow" id="btnConvert" style="border-color:var(--accent)">⚡ 重新生成图纸</button>
       </div>
-      <div class="row"><span style="color:var(--text-dim);font-size:11px">转图后在右侧查看识别色数并调整最大用色</span></div>
+      <div class="row"><span style="color:var(--text-dim);font-size:11px">上传后自动转图；右侧可查看识别色数、调整最大用色</span></div>
       <input type="file" id="fileImg" accept="image/*">
     </div>
 
@@ -581,6 +581,7 @@ const state = {
   undoStack: [], redoStack: [],
   drawing: false,
   conv: null,                     // 最近一次转图的无限制匹配缓存 {w,h,grid,freq}
+  edited: false,                  // 自上次生成/清空以来是否有手动编辑（覆盖前需确认）
 };
 
 /* ---------- DOM 快捷 ---------- */
@@ -828,6 +829,7 @@ function paintCell(x,y){
   const val = state.tool==="eraser" ? EMPTY : state.colorIdx;
   if(state.grid[idx]===val) return;
   state.grid[idx] = val;
+  state.edited = true;
   renderMain(); refreshStats();
 }
 mainCv.addEventListener("pointerdown", e=>{
@@ -951,6 +953,7 @@ function applySize(w,h){
     pushHistory();
     state.w = w; state.h = h;
     state.grid = newGrid(w,h);
+    state.edited = false;
     layout(); refreshStats();
     uiToast(`已生成 ${w}×${h} 空白图纸`);
   };
@@ -962,6 +965,7 @@ function clearCanvas(){
   uiConfirm("确定清空画布？", ()=>{
     pushHistory();
     state.grid = newGrid(state.w,state.h);
+    state.edited = false;
     renderMain(); refreshStats();
     uiToast("画布已清空");
   });
@@ -971,14 +975,14 @@ function mirrorH(){
   pushHistory();
   const {w,h,grid} = state, g = newGrid(w,h);
   for(let y=0;y<h;y++) for(let x=0;x<w;x++) g[y*w+x] = grid[y*w+(w-1-x)];
-  state.grid = g; renderMain(); refreshStats();
+  state.grid = g; state.edited = true; renderMain(); refreshStats();
 }
 /* 垂直镜像（上下翻转） */
 function mirrorV(){
   pushHistory();
   const {w,h,grid} = state, g = newGrid(w,h);
   for(let y=0;y<h;y++) for(let x=0;x<w;x++) g[y*w+x] = grid[(h-1-y)*w+x];
-  state.grid = g; renderMain(); refreshStats();
+  state.grid = g; state.edited = true; renderMain(); refreshStats();
 }
 /* 顺时针旋转 90°：宽高互换，坐标标尺同步更新 */
 function rotate90(){
@@ -989,6 +993,7 @@ function rotate90(){
     for(let x=0;x<w;x++)
       g[x*nw + (h-1-y)] = grid[y*w+x];
   state.w = nw; state.h = nh; state.grid = g;
+  state.edited = true;
   $("inW").value = nw; $("inH").value = nh;
   layout(); refreshStats();
 }
@@ -1002,7 +1007,10 @@ $("fileImg").addEventListener("change", e=>{
   if(!f) return;
   const url = URL.createObjectURL(f);
   const img = new Image();
-  img.onload = ()=>{ state.refImg = img; renderRef(); URL.revokeObjectURL(url); };
+  img.onload = ()=>{
+    state.refImg = img; renderRef(); URL.revokeObjectURL(url);
+    convertImage();                        /* 上传完成后自动转图（有手动编辑会先确认） */
+  };
   img.onerror = ()=>{ uiToast("图片读取失败"); URL.revokeObjectURL(url); };
   img.src = url;
   e.target.value = "";
@@ -1044,6 +1052,13 @@ function matchColor(r,g,b){
  * 之后调整下拉会直接从缓存重新生成，无需重新转图。 */
 function convertImage(){
   if(!state.refImg){ uiToast("请先上传参考图片"); return; }
+  if(state.edited && gridHasContent()){
+    uiConfirm("画布上有手动编辑的内容，转图会覆盖它们，继续？", doConvert);
+    return;
+  }
+  doConvert();
+}
+function doConvert(){
   const {w,h} = state;
   /* 按 contain 缩放到 w×h 像素的离屏画布，1 像素 = 1 格 */
   const off = document.createElement("canvas");
@@ -1111,11 +1126,16 @@ function applyConvLimit(){
   }
   pushHistory();
   state.grid = g;
+  state.edited = false;
   renderMain(); refreshStats();
   uiToast(sel==="auto" ? `已按识别的 ${conv.freq.size} 种颜色生成` : `已限制为最多 ${maxN} 种颜色`);
 }
 $("selMaxColors").addEventListener("change", ()=>{
-  if(!state.conv){ uiToast("请先上传图片并点击转图"); return; }
+  if(!state.conv){ uiToast("请先上传图片转图"); return; }
+  if(state.edited && gridHasContent()){
+    uiConfirm("画布上有手动编辑的内容，重新生成会覆盖它们，继续？", applyConvLimit);
+    return;
+  }
   applyConvLimit();
 });
 
@@ -1243,6 +1263,7 @@ $("fileJson").addEventListener("change", e=>{
         state.grid[i] = (idx==null) ? EMPTY : idx;
       }
       $("inW").value=w; $("inH").value=h;
+      state.edited = true;                 /* 载入的工程视为用户内容，覆盖前需确认 */
       layout(); refreshStats();
     }catch(err){ uiToast("JSON 工程文件无效或已损坏"); }
   };
