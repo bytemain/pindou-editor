@@ -345,7 +345,7 @@ input[type=file]{display:none}
         <button class="btn grow" id="btnUndo">↶ 撤销</button>
         <button class="btn grow" id="btnRedo">↷ 重做</button>
       </div>
-      <div class="row"><span style="color:var(--text-dim);font-size:11px">按住拖拽连续绘制 · 撤销重做50步 (Ctrl+Z/Y)<br>滚轮缩放 · 中键/右键或抓手拖动画布</span></div>
+      <div class="row"><span style="color:var(--text-dim);font-size:11px">按住拖拽连续绘制 · 撤销重做50步 (Ctrl+Z/Y)<br>Ctrl+滚轮或双指捏合缩放 · 滚轮滚动画布<br>中键/右键或抓手拖动平移</span></div>
     </div>
 
     <div class="sec">
@@ -899,8 +899,10 @@ $("btnZoomIn").onclick  = ()=> setZoom(state.zoom*1.25);
 $("btnZoomOut").onclick = ()=> setZoom(state.zoom/1.25);
 $("btnZoom100").onclick = ()=> setZoom(1);
 $("btnZoomFit").onclick = zoomFit;
-/* 滚轮：以鼠标为中心缩放 */
+/* 滚轮：Ctrl/⌘+滚轮（或触控板双指捏合）以鼠标为中心缩放；
+ * 普通滚轮保留视口原生滚动，画布放大后仍可正常滚动浏览 */
 $("viewport").addEventListener("wheel", e=>{
+  if(!(e.ctrlKey || e.metaKey)) return;
   e.preventDefault();
   setZoom(state.zoom * (e.deltaY<0 ? 1.15 : 1/1.15), e.clientX, e.clientY);
 },{passive:false});
@@ -1327,6 +1329,7 @@ $("btnRotate").onclick = rotate90;
 $("toolPen").onclick = ()=> setTool("pen");
 $("toolEraser").onclick = ()=> setTool("eraser");
 $("toolPicker").onclick = ()=> setTool("picker");
+$("toolPan").onclick = ()=> setTool("pan");
 $("modeBlock").onclick = ()=> setMode("block");
 $("modeBead").onclick = ()=> setMode("bead");
 $("ckGrid").onchange = e=>{ state.showGrid = e.target.checked; renderMain(); };
