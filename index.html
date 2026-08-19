@@ -193,7 +193,7 @@ input[type=file]{display:none}
 }
 #stack canvas{position:absolute;left:0;top:0;image-rendering:pixelated}
 #refCanvas {z-index:1}
-#mainCanvas{z-index:2;cursor:crosshair}
+#mainCanvas{z-index:2;cursor:crosshair;touch-action:none}
 #hRuler,#vRuler,#corner{display:block}
 .ruler-hidden #hRuler,.ruler-hidden #vRuler,.ruler-hidden #corner{display:none}
 
@@ -217,6 +217,31 @@ input[type=file]{display:none}
 }
 .legend-chip i{width:14px;height:14px;border-radius:50%;display:inline-block;border:1px solid rgba(255,255,255,.25)}
 .legend-empty{color:var(--text-dim);font-size:11px}
+
+/* ============================================================
+   移动端：三分栏改为纵向堆叠，画布置顶，整页滚动
+   ============================================================ */
+@media (max-width: 900px){
+  body{overflow:auto}
+  #app{
+    display:flex;
+    flex-direction:column;
+    height:auto;
+    min-height:100vh;
+    min-height:100dvh;
+  }
+  #centerPanel{
+    order:0;
+    height:62vh;
+    height:62dvh;
+    min-height:340px;
+    flex-shrink:0;
+  }
+  #leftPanel{order:1;border-right:none;border-top:1px solid var(--accent-dk)}
+  #rightPanel{order:2;border-left:none;border-top:1px solid var(--accent-dk)}
+  .panel{overflow:visible;height:auto}
+  .btn{padding:8px 12px}   /* 触屏加大点按区域 */
+}
 
 /* ============================================================
    自定义确认框 / 提示条（原生 confirm/alert 在沙盒 iframe 中会被拦截）
@@ -836,6 +861,7 @@ function paintCell(x,y){
 }
 mainCv.addEventListener("pointerdown", e=>{
   if(e.button!==0 || state.tool==="pan") return;   /* 中键/右键/抓手 → 平移，见 viewport 处理 */
+  if(e.pointerType==="touch" && touches.size>=1) return;  /* 多指手势不落笔 */
   e.preventDefault();
   const c = cellFromEvent(e);
   if(!c) return;
@@ -852,7 +878,7 @@ mainCv.addEventListener("pointerdown", e=>{
 mainCv.addEventListener("pointermove", e=>{
   const c = cellFromEvent(e);
   $("stCoord").textContent = c ? `坐标: 列${c.x+1}, 行${c.y+1}` : "坐标: -";
-  if(!state.drawing || !c) return;
+  if(!state.drawing || !c || pinch) return;
   paintCell(c.x,c.y);
 });
 mainCv.addEventListener("pointerup",   ()=>{ state.drawing=false; });
@@ -908,6 +934,34 @@ $("viewport").addEventListener("wheel", e=>{
   e.preventDefault();
   setZoom(state.zoom * (e.deltaY<0 ? 1.15 : 1/1.15), e.clientX, e.clientY);
 },{passive:false});
+/* 触屏：双指捏合缩放（以两指中点为锚），第二指落下自动取消绘制 */
+const touches = new Map();
+let pinch = null;
+$("viewport").addEventListener("pointerdown", e=>{
+  if(e.pointerType!=="touch") return;
+  touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(touches.size===2){
+    state.drawing = false;
+    pan.on = false;
+    const [a,b] = [...touches.values()];
+    pinch = {d: Math.hypot(a.x-b.x,a.y-b.y), z: state.zoom};
+  }
+});
+$("viewport").addEventListener("pointermove", e=>{
+  if(e.pointerType!=="touch" || !touches.has(e.pointerId)) return;
+  touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pinch && touches.size===2){
+    const [a,b] = [...touches.values()];
+    const d = Math.hypot(a.x-b.x,a.y-b.y);
+    if(pinch.d>0) setZoom(pinch.z * d/pinch.d, (a.x+b.x)/2, (a.y+b.y)/2);
+  }
+});
+for(const ev of ["pointerup","pointercancel"])
+  $("viewport").addEventListener(ev, e=>{
+    touches.delete(e.pointerId);
+    if(touches.size<2) pinch = null;
+  });
+
 /* 平移：抓手工具左键 / 任意工具下中键或右键按住拖拽 */
 const pan = {on:false, x:0, y:0, sl:0, st:0};
 $("viewport").addEventListener("pointerdown", e=>{
