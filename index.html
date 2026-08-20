@@ -290,6 +290,36 @@ input[type=file]{display:none}
 }
 @keyframes toastIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 
+/* 导出预览浮层（移动端：长按保存/系统分享） */
+#exportMask{
+  position:fixed;inset:0;z-index:97;
+  background:rgba(0,0,0,.7);
+  display:none;align-items:center;justify-content:center;
+  padding:16px;
+}
+#exportMask.show{display:flex}
+#exportBox{
+  background:var(--panel);
+  border:1px solid var(--accent);
+  border-radius:12px;
+  box-shadow:0 0 30px rgba(255,122,26,.25);
+  padding:14px;
+  max-width:92vw;max-height:88vh;
+  display:flex;flex-direction:column;gap:10px;
+}
+#exportBox h3{font-size:13px;color:var(--accent-2)}
+#exportImgWrap{overflow:auto;min-height:0}
+#exportImg{
+  display:block;max-width:100%;max-height:56vh;margin:auto;
+  background:#fff;border-radius:4px;
+  /* 允许长按此图呼出"存储图像"（覆盖全局禁用） */
+  -webkit-touch-callout:default;
+  -webkit-user-select:auto;
+  user-select:auto;
+}
+#exportHint{font-size:11px;color:var(--text-dim);text-align:center}
+#exportBtns{display:flex;gap:8px;justify-content:center}
+
 /* 状态栏 */
 #statusBar{
   padding:4px 14px;border-top:1px solid var(--border);
@@ -504,6 +534,20 @@ input[type=file]{display:none}
   </div>
 </div>
 <div id="toastWrap"></div>
+
+<!-- 导出预览浮层 -->
+<div id="exportMask">
+  <div id="exportBox">
+    <h3>图纸已生成</h3>
+    <div id="exportImgWrap"><img id="exportImg" alt="拼豆图纸"></div>
+    <div id="exportHint">长按图片可直接保存到相册</div>
+    <div id="exportBtns">
+      <button class="btn" id="exportShare">分享 / 存图</button>
+      <button class="btn" id="exportDownload">下载文件</button>
+      <button class="btn" id="exportClose">关闭</button>
+    </div>
+  </div>
+</div>
 
 <script>
 "use strict";
@@ -1286,12 +1330,46 @@ function buildExportCanvas(){
   ctx.restore();
   return cv;
 }
+let exportBlob = null, exportName = "";
+function downloadBlob(blob, name){
+  const a = document.createElement("a");
+  a.download = name;
+  a.href = URL.createObjectURL(blob);
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 3000);
+}
 $("btnPng").onclick = ()=>{
   const cv = buildExportCanvas();
-  const a = document.createElement("a");
-  a.download = `拼豆图纸_${state.w}x${state.h}.png`;
-  a.href = cv.toDataURL("image/png");
-  a.click();
+  const name = `拼豆图纸_${state.w}x${state.h}.png`;
+  cv.toBlob(blob=>{
+    if(!blob){ uiToast("导出失败，画布可能过大"); return; }
+    const mobile = matchMedia("(max-width: 900px)").matches || navigator.maxTouchPoints > 1;
+    if(mobile){
+      /* 移动端：浏览器"下载"会静默存进文件 App，用户找不到；
+       * 改为预览浮层：长按存相册 / 系统分享 / 仍可下载 */
+      exportBlob = blob; exportName = name;
+      const img = $("exportImg");
+      if(img.src) URL.revokeObjectURL(img.src);
+      img.src = URL.createObjectURL(blob);
+      $("exportShare").style.display = navigator.share ? "" : "none";
+      $("exportMask").classList.add("show");
+    }else{
+      downloadBlob(blob, name);
+    }
+  }, "image/png");
+};
+$("exportClose").onclick = ()=> $("exportMask").classList.remove("show");
+$("exportDownload").onclick = ()=>{ if(exportBlob) downloadBlob(exportBlob, exportName); };
+$("exportShare").onclick = async ()=>{
+  if(!exportBlob) return;
+  try{
+    const file = new File([exportBlob], exportName, {type:"image/png"});
+    if(navigator.canShare && navigator.canShare({files:[file]})){
+      await navigator.share({files:[file], title:exportName});
+    }else{
+      uiToast("此浏览器不支持文件分享，请长按图片保存");
+    }
+  }catch(err){ /* 用户取消分享，无需提示 */ }
 };
 /* JSON 工程文件：保存画布尺寸与像素数据 */
 $("btnSave").onclick = ()=>{
