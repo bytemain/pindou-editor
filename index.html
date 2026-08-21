@@ -308,9 +308,13 @@ input[type=file]{display:none}
   display:flex;flex-direction:column;gap:10px;
 }
 #exportBox h3{font-size:13px;color:var(--accent-2)}
-#exportImgWrap{overflow:auto;min-height:0}
+#exportImgWrap{
+  min-height:0;
+  overflow:visible;                 /* 不做滚动容器：滚动手势会吃掉长按 */
+  -webkit-touch-callout:default;
+}
 #exportImg{
-  display:block;max-width:100%;max-height:56vh;margin:auto;
+  display:block;max-width:100%;max-height:52vh;margin:auto;
   background:#fff;border-radius:4px;
   /* 允许长按此图呼出"存储图像"（覆盖全局禁用） */
   -webkit-touch-callout:default;
@@ -540,12 +544,12 @@ input[type=file]{display:none}
   <div id="exportBox">
     <h3>图纸已生成</h3>
     <div id="exportImgWrap"><img id="exportImg" alt="拼豆图纸"></div>
-    <div id="exportHint">长按图片可直接保存到相册</div>
     <div id="exportBtns">
-      <button class="btn" id="exportShare">分享 / 存图</button>
+      <button class="btn on" id="exportShare">📥 保存到相册</button>
       <button class="btn" id="exportDownload">下载文件</button>
       <button class="btn" id="exportClose">关闭</button>
     </div>
+    <div id="exportHint">点「保存到相册」后在弹出的分享面板里选「存储图像」；也可以长按上面的图片保存</div>
   </div>
 </div>
 
@@ -1367,7 +1371,7 @@ $("exportShare").onclick = async ()=>{
     if(navigator.canShare && navigator.canShare({files:[file]})){
       await navigator.share({files:[file], title:exportName});
     }else{
-      uiToast("此浏览器不支持文件分享，请长按图片保存");
+      uiToast("此浏览器不支持系统分享，请长按图片或下载文件");
     }
   }catch(err){ /* 用户取消分享，无需提示 */ }
 };
