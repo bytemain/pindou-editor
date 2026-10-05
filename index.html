@@ -514,6 +514,15 @@ input[type=file]{display:none}
         <label>最大用色</label>
         <select id="selMaxColors"></select>
       </div>
+      <div class="row">
+        <label>降噪强度</label>
+        <select id="selDenoise">
+          <option value="0">关</option>
+          <option value="1">低</option>
+          <option value="2" selected>中</option>
+          <option value="3">高</option>
+        </select>
+      </div>
     </div>
     <div class="sec">
       <h2>拼豆色板（点击切换绘制颜色）</h2>
@@ -1140,33 +1149,142 @@ $("rgOpacity").addEventListener("input", e=>{
   renderRef();
 });
 
-/* 颜色匹配：加权欧式距离 + 亮度惩罚。
- * 防“大面积误判为白色”优化：
- *   a) 半透明像素先在白底上合成，透明度过低的格子直接留空；
- *   b) 距离中加入亮度差惩罚，浅色调不会被吸附到纯白；
- *   c) 候选色是近白(G1/G2)而原色明显有色相或不够亮时，改选次优的非白色。 */
-function matchColor(r,g,b){
-  let best=-1, bestD=Infinity, second=-1, secondD=Infinity;
-  const lum = (r+g+b)/3;
-  for(let i=0;i<PAL_RGB.length;i++){
-    const [pr,pg,pb] = PAL_RGB[i];
-    const dr=r-pr, dg=g-pg, db=b-pb, dl=lum-(pr+pg+pb)/3;
-    const d = 2*dr*dr + 4*dg*dg + 3*db*db + 1.5*dl*dl;
-    if(d<bestD){ second=best; secondD=bestD; best=i; bestD=d; }
-    else if(d<secondD){ second=i; secondD=d; }
+/* ============================================================
+ * 图片转图纸：感知色彩空间（CIELAB）匹配 + MD3 式聚类限色 + 去孤立点降噪
+ *
+ * 噪点来源：逐像素找最近色时，相邻像素的细微色差会让结果在两三个相近色号间
+ * 来回跳。参考 Material Design 3 取色（material-color-utilities 的量化器：
+ * 在感知空间里做加权 k-means），这里：
+ *   1) 所有距离都在 Lab 空间计算，"看起来接近"才算接近；
+ *   2) 限制色数时先在 Lab 里对像素聚类，再把每个簇心吸附到最近的拼豆色，
+ *      而不是简单按用量砍掉尾部颜色；
+ *   3) 最后把小于 N 格的零碎连通块并入周边主色（降噪强度可调）。
+ * ============================================================ */
+const srgbToLinear = v => { v/=255; return v<=0.04045 ? v/12.92 : ((v+0.055)/1.055)**2.4; };
+function rgbToLab(r,g,b){
+  const R=srgbToLinear(r), G=srgbToLinear(g), B=srgbToLinear(b);
+  const X=(R*0.4124564+G*0.3575761+B*0.1804375)/0.95047;
+  const Y=(R*0.2126729+G*0.7151522+B*0.0721750);
+  const Z=(R*0.0193339+G*0.1191920+B*0.9503041)/1.08883;
+  const f=t=> t>0.008856 ? Math.cbrt(t) : 7.787*t+16/116;
+  const fx=f(X), fy=f(Y), fz=f(Z);
+  return [116*fy-16, 500*(fx-fy), 200*(fy-fz)];
+}
+const PAL_LAB = PAL_RGB.map(([r,g,b])=>rgbToLab(r,g,b));
+const labDist2 = (L,a,b,p) => { const dL=L-p[0], da=a-p[1], db=b-p[2]; return dL*dL+da*da+db*db; };
+const isNearWhiteIdx = i => PAL_LAB[i][0] > 93 && Math.hypot(PAL_LAB[i][1],PAL_LAB[i][2]) < 6;
+
+/* 在候选色号中找 Lab 最近色。
+ * 防“大面积误判为白色”：最近色是近白，但原色明显有彩度或不够亮时，改选最近的非白色。 */
+function nearestPaletteLab(L,a,b,candidates){
+  let best=-1, bestD=Infinity, bestNonWhite=-1, bestNonWhiteD=Infinity;
+  for(const i of candidates){
+    const d = labDist2(L,a,b,PAL_LAB[i]);
+    if(d<bestD){ bestD=d; best=i; }
+    if(d<bestNonWhiteD && !isNearWhiteIdx(i)){ bestNonWhiteD=d; bestNonWhite=i; }
   }
-  const nearWhite = i => { const [pr,pg,pb]=PAL_RGB[i]; return (pr+pg+pb)/3 > 235; };
-  const sat = Math.max(r,g,b)-Math.min(r,g,b);
-  if(best>=0 && nearWhite(best) && (sat>26 || lum<215) && second>=0 && !nearWhite(second)){
-    return second;
-  }
+  if(best>=0 && isNearWhiteIdx(best) && bestNonWhite>=0 && (Math.hypot(a,b)>8 || L<88)) return bestNonWhite;
   return best;
 }
+const ALL_PALETTE = PALETTE.map((_,i)=>i);
 
-/* 一键将参考图转为拼豆像素图纸：
- * 1) 先做"无限制"匹配并缓存，自动识别实际用色数；
- * 2) 再按右侧"最大用色"下拉的选择生成结果。
- * 之后调整下拉会直接从缓存重新生成，无需重新转图。 */
+/* MD3 式加权 k-means：在 Lab 空间对像素聚 k 类，
+ * 初始簇心取“按最近色统计的高频色号”（彼此拉开一定色差，避免挤在一起），
+ * 收敛后把每个簇心吸附到最近且尚未被占用的拼豆色号。 */
+function clusterPaletteLab(lab, mask, k){
+  const counts = new Map();
+  for(let i=0;i<mask.length;i++){
+    if(!mask[i]) continue;
+    const m = nearestPaletteLab(lab[i*3],lab[i*3+1],lab[i*3+2],ALL_PALETTE);
+    counts.set(m,(counts.get(m)||0)+1);
+  }
+  const ranked = [...counts.entries()].sort((x,y)=>y[1]-x[1]).map(e=>e[0]);
+  if(ranked.length <= k) return ranked;
+  const seeds = [];
+  for(const idx of ranked){                              // 先挑彼此色差 ≥ 6 的高频色
+    if(seeds.length>=k) break;
+    if(seeds.every(sd => labDist2(PAL_LAB[idx][0],PAL_LAB[idx][1],PAL_LAB[idx][2],PAL_LAB[sd]) >= 36)) seeds.push(idx);
+  }
+  for(const idx of ranked){ if(seeds.length>=k) break; if(!seeds.includes(idx)) seeds.push(idx); }
+  let centers = seeds.map(i=>PAL_LAB[i].slice());
+  const assign = new Int16Array(mask.length).fill(-1);
+  for(let iter=0; iter<12; iter++){
+    let moved = 0;
+    const sums = centers.map(()=>[0,0,0,0]);
+    for(let i=0;i<mask.length;i++){
+      if(!mask[i]) continue;
+      const L=lab[i*3], A=lab[i*3+1], B=lab[i*3+2];
+      let best=0, bd=Infinity;
+      for(let c=0;c<centers.length;c++){ const d=labDist2(L,A,B,centers[c]); if(d<bd){ bd=d; best=c; } }
+      if(assign[i]!==best){ assign[i]=best; moved++; }
+      const sm=sums[best]; sm[0]+=L; sm[1]+=A; sm[2]+=B; sm[3]++;
+    }
+    centers = centers.map((c,ci)=> sums[ci][3] ? [sums[ci][0]/sums[ci][3], sums[ci][1]/sums[ci][3], sums[ci][2]/sums[ci][3]] : c);
+    if(moved===0) break;
+  }
+  /* 簇心吸附到拼豆色：按簇大小降序依次挑最近的未占用色号 */
+  const sizes = centers.map((_,ci)=>{ let n=0; for(let i=0;i<assign.length;i++) if(assign[i]===ci) n++; return n; });
+  const order = centers.map((_,ci)=>ci).filter(ci=>sizes[ci]>0).sort((x,y)=>sizes[y]-sizes[x]);
+  const used = new Set();
+  for(const ci of order){
+    const free = ALL_PALETTE.filter(i=>!used.has(i));
+    used.add(nearestPaletteLab(centers[ci][0],centers[ci][1],centers[ci][2],free));
+  }
+  return [...used];
+}
+
+/* 降噪强度 → [最小保留面积(格), 允许合并的最大色差 ΔE]。
+ * 只有“面积小 且 与周边主色相近”的色块才算噪点：
+ * 真噪点是相近色号间的抖动；小而反差大的块（白花、眼睛高光）是细节，必须保留。 */
+const DENOISE_LEVELS = [[0,0],[2,16],[4,22],[7,30]];
+
+/* 去孤立点：把面积 < minRegion 且与目标色 ΔE < maxDE 的四连通色块，
+ * 并入其边界上最多的相邻颜色，最多迭代 3 轮 */
+function despeckle(grid, w, h, level){
+  const [minRegion, maxDE] = DENOISE_LEVELS[level] || DENOISE_LEVELS[0];
+  if(minRegion<=1) return grid;
+  const maxDE2 = maxDE*maxDE;
+  const label = new Int32Array(w*h);
+  const stack = new Int32Array(w*h);
+  for(let pass=0; pass<3; pass++){
+    label.fill(-1);
+    let changed = 0, comp = 0;
+    for(let start=0; start<w*h; start++){
+      if(label[start]!==-1 || grid[start]===EMPTY) continue;
+      const color = grid[start];
+      const cells = [];
+      let sp=0; stack[sp++]=start; label[start]=comp;
+      while(sp){
+        const c = stack[--sp]; cells.push(c);
+        const x=c%w, y=(c-x)/w;
+        const nbs = [x>0?c-1:-1, x<w-1?c+1:-1, y>0?c-w:-1, y<h-1?c+w:-1];
+        for(const n of nbs) if(n>=0 && label[n]===-1 && grid[n]===color){ label[n]=comp; stack[sp++]=n; }
+      }
+      if(cells.length < minRegion){
+        const votes = new Map();
+        for(const c of cells){
+          const x=c%w, y=(c-x)/w;
+          const nbs = [x>0?c-1:-1, x<w-1?c+1:-1, y>0?c-w:-1, y<h-1?c+w:-1];
+          for(const n of nbs) if(n>=0 && grid[n]!==color && grid[n]!==EMPTY) votes.set(grid[n],(votes.get(grid[n])||0)+1);
+        }
+        if(votes.size){
+          const target = [...votes.entries()].sort((x,y)=>y[1]-x[1])[0][0];
+          const pc = PAL_LAB[color];
+          if(labDist2(pc[0],pc[1],pc[2],PAL_LAB[target]) < maxDE2){
+            for(const c of cells) grid[c]=target;
+            changed++;
+          }
+        }
+      }
+      comp++;
+    }
+    if(!changed) break;
+  }
+  return grid;
+}
+
+/* 一键将参考图转为拼豆像素图纸：先缓存逐格 Lab 颜色，再按右侧“最大用色/降噪强度”生成。
+ * 之后调整这两个选项会直接从缓存重新生成，无需重新转图。 */
 function convertImage(){
   if(!state.refImg){ uiToast("请先上传参考图片"); return; }
   if(state.edited && gridHasContent()){
@@ -1189,28 +1307,25 @@ function doConvert(){
   oc.drawImage(img,(w-dw)/2,(h-dh)/2,dw,dh);
   const data = oc.getImageData(0,0,w,h).data;
 
-  const g = newGrid(w,h);
-  const freq = new Map();          // 色板下标 -> 使用次数
-  let beads = 0;
+  const lab = new Float32Array(w*h*3);
+  const mask = new Uint8Array(w*h);
   for(let i=0;i<w*h;i++){
     const a = data[i*4+3];
-    if(a<48){ g[i]=EMPTY; continue; }          // 过透明 → 留空
+    if(a<48) continue;                         // 过透明 → 留空
     /* 半透明在白底上合成，避免变成怪色 */
     const k = a/255;
-    const r = Math.round(data[i*4]*k + 255*(1-k));
-    const gr= Math.round(data[i*4+1]*k + 255*(1-k));
-    const b = Math.round(data[i*4+2]*k + 255*(1-k));
-    const m = matchColor(r,gr,b);
-    g[i] = m; beads++;
-    freq.set(m,(freq.get(m)||0)+1);
+    const [L,A,B] = rgbToLab(
+      Math.round(data[i*4]*k + 255*(1-k)),
+      Math.round(data[i*4+1]*k + 255*(1-k)),
+      Math.round(data[i*4+2]*k + 255*(1-k)));
+    lab[i*3]=L; lab[i*3+1]=A; lab[i*3+2]=B; mask[i]=1;
   }
-  state.conv = {w, h, grid:g, freq};
-  $("detectInfo").innerHTML = `自动识别出 <b style="color:var(--accent-2)">${freq.size}</b> 种颜色 · ${beads} 颗`;
+  state.conv = {w, h, lab, mask};
   applyConvLimit();
 }
 $("btnConvert").onclick = convertImage;
 
-/* 按下拉选择的最大用色数，从缓存生成最终图纸 */
+/* 按“最大用色 + 降噪强度”从缓存生成最终图纸 */
 function applyConvLimit(){
   const conv = state.conv;
   if(!conv) return;
@@ -1220,41 +1335,42 @@ function applyConvLimit(){
     uiToast("画布尺寸已变化，请重新转图");
     return;
   }
+  const {w,h,lab,mask} = conv;
   const sel = $("selMaxColors").value;
-  const maxN = sel==="auto" ? Infinity : +sel;
-  const g = conv.grid.slice();
-  if(conv.freq.size > maxN){
-    /* 按使用量保留前 N 种，其余重映射到保留色中最近的 */
-    const kept = [...conv.freq.entries()].sort((a,b)=>b[1]-a[1]).slice(0,maxN).map(e=>e[0]);
-    const keptSet = new Set(kept);
-    const remap = new Map();
-    for(const idx of conv.freq.keys()){
-      if(keptSet.has(idx)) continue;
-      const [r,gr,b] = PAL_RGB[idx];
-      let best=kept[0], bd=Infinity;
-      for(const kIdx of kept){
-        const [pr,pg,pb] = PAL_RGB[kIdx];
-        const d = 2*(r-pr)**2 + 4*(gr-pg)**2 + 3*(b-pb)**2;
-        if(d<bd){ bd=d; best=kIdx; }
-      }
-      remap.set(idx,best);
-    }
-    for(let i=0;i<g.length;i++) if(g[i]!==EMPTY && remap.has(g[i])) g[i] = remap.get(g[i]);
+  const denoiseLevel = +$("selDenoise").value;
+  const candidates = sel==="auto" ? ALL_PALETTE : clusterPaletteLab(lab, mask, +sel);
+
+  const g = newGrid(w,h);
+  let beads = 0;
+  for(let i=0;i<w*h;i++){
+    if(!mask[i]) continue;
+    g[i] = nearestPaletteLab(lab[i*3],lab[i*3+1],lab[i*3+2],candidates);
+    beads++;
   }
+  const rawColors = new Set(g.filter(v=>v!==EMPTY)).size;
+  despeckle(g, w, h, denoiseLevel);
+  const finalColors = new Set(g.filter(v=>v!==EMPTY)).size;
+
+  $("detectInfo").innerHTML = denoiseLevel>0 && finalColors!==rawColors
+    ? `识别 <b style="color:var(--accent-2)">${rawColors}</b> 种颜色，降噪后 <b style="color:var(--accent-2)">${finalColors}</b> 种 · ${beads} 颗`
+    : `识别 <b style="color:var(--accent-2)">${finalColors}</b> 种颜色 · ${beads} 颗`;
+
   pushHistory();
   state.grid = g;
   state.edited = false;
   renderMain(); refreshStats();
-  uiToast(sel==="auto" ? `已按识别的 ${conv.freq.size} 种颜色生成` : `已限制为最多 ${maxN} 种颜色`);
+  uiToast(sel==="auto" ? `已生成，共 ${finalColors} 种颜色` : `已聚类为最多 ${sel} 种颜色`);
 }
-$("selMaxColors").addEventListener("change", ()=>{
-  if(!state.conv){ uiToast("请先上传图片转图"); return; }
-  if(state.edited && gridHasContent()){
-    uiConfirm("画布上有手动编辑的内容，重新生成会覆盖它们，继续？", applyConvLimit);
-    return;
-  }
-  applyConvLimit();
-});
+for(const id of ["selMaxColors","selDenoise"]){
+  $(id).addEventListener("change", ()=>{
+    if(!state.conv){ uiToast("请先上传图片转图"); return; }
+    if(state.edited && gridHasContent()){
+      uiConfirm("画布上有手动编辑的内容，重新生成会覆盖它们，继续？", applyConvLimit);
+      return;
+    }
+    applyConvLimit();
+  });
+}
 
 /* ============================================================
  * 10. 用料统计 + 画布下方图例
